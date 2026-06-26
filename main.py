@@ -1,0 +1,461 @@
+import os
+import sys
+import yaml
+import re
+import subprocess
+import argparse
+import imageio_ffmpeg as gp
+from utils.tts_helper import generate_tts
+from utils.audio_helper import download_bgm, mix_audio
+from utils.video_helper import (
+    process_video,
+    process_video_segment,
+    draw_global_progress_bar,
+    merge_srt_files,
+    remove_static_segments,
+    get_audio_duration
+)
+from utils.gemini_helper import generate_script_from_video
+
+# 强制将标准输出编码设置为 UTF-8，防止 Windows 终端打印表情符号时发生 GBK 编码错误
+if sys.stdout.encoding != 'utf-8':
+    try:
+        sys.stdout.reconfigure(encoding='utf-8')
+    except Exception:
+        pass
+
+def load_config(config_path="config.yaml"):
+    """
+    加载配置文件 config.yaml
+    """
+    if not os.path.exists(config_path):
+        raise FileNotFoundError(f"[Main] 配置文件 {config_path} 不存在！")
+    with open(config_path, "r", encoding="utf-8") as f:
+        return yaml.safe_load(f)
+
+def merge_video_audio(video_path, audio_path, output_path):
+    """
+    使用 FFmpeg 极速合并视频轨和混音后的音频轨。
+    """
+    ffmpeg_exe = gp.get_ffmpeg_exe()
+    cmd = [
+        ffmpeg_exe, "-y",
+        "-i", video_path,
+        "-i", audio_path,
+        "-c:v", "copy",
+        "-c:a", "aac",
+        output_path
+    ]
+    print("[Main] 正在将画面与混音音频合并...")
+    result = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    if result.returncode != 0:
+        error_msg = result.stderr.decode('utf-8', errors='ignore')
+        print(f"[Main] 合并音视频失败: {error_msg}")
+        raise RuntimeError(f"FFmpeg merging failed: {error_msg}")
+    print(f"[Main] 视频音频合并成功: {output_path}")
+
+def clean_temp_files(files):
+    """
+    清理临时缓存文件
+    """
+    for file in files:
+        if os.path.exists(file):
+            try:
+                os.remove(file)
+                print(f"[Main] 已清理临时文件: {file}")
+            except Exception as e:
+                print(f"[Main] 清理临时文件失败: {file}, 错误: {e}")
+
+def parse_script_segments(script_path):
+    """
+    解析带有时间戳标记的剧本脚本文件。
+    """
+    segments = []
+    if not os.path.exists(script_path):
+        return segments
+        
+    with open(script_path, "r", encoding="utf-8") as f:
+        content = f.read().strip()
+        
+    # 匹配 "[分钟:秒钟 - 分钟:秒钟 ...]" 格式，支持在此区间后跟随任意可选参数
+    pattern = r'\[\s*(\d+):(\d+)\s*-\s*(\d+):(\d+)([^\]]*)\]'
+    matches = list(re.finditer(pattern, content))
+    
+    if not matches:
+        return segments # 未找到标签，返回空列表
+        
+    for idx, match in enumerate(matches):
+        m1, s1, m2, s2 = int(match.group(1)), int(match.group(2)), int(match.group(3)), int(match.group(4))
+        start_time = m1 * 60 + s1
+        end_time = m2 * 60 + s2
+        params_str = match.group(5).strip()
+        
+        # 默认参数值
+        seg_data = {
+            "start": start_time,
+            "end": end_time,
+            "freeze": 0.0,
+            "mode": "freeze",
+            "title": "",
+            "transition": "",
+            "effect": ""
+        }
+        
+        # 使用正则匹配任意 key=value 键值对，兼容有无双引号、多空格等情况
+        kv_pattern = r'(\w+)\s*=\s*(?:"([^"]*)"|([^,\s]*))'
+        for kv_match in re.finditer(kv_pattern, params_str):
+            k = kv_match.group(1).lower()
+            v = kv_match.group(2) if kv_match.group(2) is not None else kv_match.group(3)
+            if k == "freeze":
+                try:
+                    seg_data["freeze"] = float(v)
+                except ValueError:
+                    pass
+            elif k in ["mode", "title", "transition", "effect"]:
+                seg_data[k] = v
+                
+        # 提取当前标签与下一个标签之间的旁白文本
+        start_pos = match.end()
+        end_pos = matches[idx+1].start() if idx + 1 < len(matches) else len(content)
+        text = content[start_pos:end_pos].strip()
+        
+        # 过滤杂乱换行符并保留单空格
+        text = re.sub(r'\s+', ' ', text)
+        seg_data["text"] = text
+        
+        segments.append(seg_data)
+    return segments
+
+def extract_project_name(script_path, default_name):
+    """
+    从剧本文件的头部提取元数据项目名称 (# name: XXX)
+    """
+    if not os.path.exists(script_path):
+        return default_name
+    with open(script_path, "r", encoding="utf-8") as f:
+        for _ in range(10):  # 读取前10行
+            line = f.readline()
+            if not line:
+                break
+            if line.startswith("# name:") or line.startswith("# project_name:"):
+                return line.split(":", 1)[1].strip()
+    return default_name
+
+def main():
+    print("="*60)
+    print("        AI 视频自动剪辑与配音工具 v2.0")
+    print("="*60)
+    
+    # 解析命令行参数
+    parser = argparse.ArgumentParser(description="AI 视频自动剪辑与配音工具 (可视化 & 归类强化版)")
+    parser.add_argument("--video", type=str, default="recording.mp4", help="输入录屏视频路径")
+    parser.add_argument("--bgm", type=str, default="", help="背景音乐路径")
+    parser.add_argument("--avatar", type=str, default="", help="站位肖像图路径")
+    parser.add_argument("--project-name", type=str, default="", help="指定项目工程名称")
+    parser.add_argument("--config", type=str, default="config.yaml", help="配置文件路径")
+    parser.add_argument("--script", type=str, default="", help="旁白剧本路径")
+    args = parser.parse_args()
+    
+    # 1. 检查录屏视频是否存在
+    input_video = args.video
+    if not os.path.exists(input_video):
+        print(f"\n[错误] 未找到录屏视频文件 '{input_video}'！")
+        return
+        
+    # 2. 读取配置文件
+    try:
+        config = load_config(args.config)
+        print(f"[Main] 成功加载全局配置: {args.config}")
+    except Exception as e:
+        print(f"[Main] 加载配置失败: {e}")
+        return
+        
+    # 命令行参数覆盖配置项
+    if args.bgm:
+        if "bgm" not in config:
+            config["bgm"] = {}
+        config["bgm"]["url"] = args.bgm
+    if args.avatar:
+        if "avatar" not in config:
+            config["avatar"] = {}
+        config["avatar"]["path"] = args.avatar
+
+    # 3. 确定剧本脚本路径
+    input_script = args.script
+    if not input_script:
+        if os.path.exists("script.txt"):
+            input_script = "script.txt"
+            
+    # 4. 确定项目名称与归类目录
+    project_name = args.project_name
+    
+    # 4.1. 如果没有指定 project_name，尝试从已有的 script 头部读取
+    if not project_name and input_script and os.path.exists(input_script):
+        project_name = extract_project_name(input_script, "")
+        
+    # 4.2. 运行大模型导演生成剧本 (如果剧本不存在)
+    if not input_script or not os.path.exists(input_script):
+        print(f"\n[Main] 未检测到旁白脚本文件。")
+        gemini_api = os.environ.get("GEMINI_API_KEY") or config.get("gemini", {}).get("api_key")
+        if gemini_api:
+            print("[Main] 检测到已配置 Gemini API Key，正在启动云端大模型【双阶段音画闭环】理解视频并定位台词...")
+            temp_script_path = "temp_script.txt"
+            success, gen_project_name = generate_script_from_video(input_video, config, temp_script_path)
+            if success and gen_project_name:
+                project_name = args.project_name or gen_project_name
+                project_dir = f"projects/{project_name}"
+                os.makedirs(project_dir, exist_ok=True)
+                input_script = f"{project_dir}/script.txt"
+                if os.path.exists(input_script):
+                    os.remove(input_script)
+                os.rename(temp_script_path, input_script)
+            else:
+                print("[错误] 大模型脚本生成失败。请手动创建 'script.txt' 写入解说词后再试。")
+                if os.path.exists(temp_script_path):
+                    os.remove(temp_script_path)
+                return
+        else:
+            print("[错误] 未配置大模型 API 且 script.txt 不存在。请参考说明配置 API 或手动提供 script.txt。")
+            return
+            
+    # 4.3. 兜底项目名称：若依然没有获取到，使用视频文件基本名
+    if not project_name:
+        video_base = os.path.splitext(os.path.basename(input_video))[0]
+        project_name = f"{video_base}_自动剪辑"
+        
+    # 4.4. 确定最终的归类目录并定位脚本
+    project_dir = f"projects/{project_name}"
+    os.makedirs(project_dir, exist_ok=True)
+    if not input_script:
+        input_script = f"{project_dir}/script.txt"
+        
+    # 5. 定义项目专用文件生成路径 (统一归类，不污染根目录)
+    voiceover_audio = f"{project_dir}/voiceover.mp3"
+    subtitles_srt = f"{project_dir}/subtitles.srt"
+    bgm_audio = f"{project_dir}/bgm.mp3"
+    mixed_audio = f"{project_dir}/temp_mixed_audio.mp3"
+    temp_rendered_video = f"{project_dir}/temp_rendered_video.mp4"
+    temp_trimmed_video = f"{project_dir}/temp_trimmed_video.mp4"
+    final_output = f"{project_dir}/{project_name}.mp4"
+    
+    # 临时分段文件清理列表 (放入 project_dir 方便定位和清理)
+    temp_segment_files = [temp_rendered_video, mixed_audio, temp_trimmed_video]
+    typewriter_segs = []
+    
+    # 解析分段剧本
+    print(f"\n[第一步] 正在从脚本 [{input_script}] 中解析解说分段...")
+    segments = parse_script_segments(input_script)
+    
+    # 智能粗剪逻辑
+    smart_trim_config = config.get("smart_trim", {})
+    active_video = input_video
+    
+    if not segments and smart_trim_config.get("enabled", False):
+        print("\n[预处理] 正在对完整录屏进行全局智能粗剪，过滤静止无操作片段...")
+        try:
+            trim_success = remove_static_segments(input_video, temp_trimmed_video, smart_trim_config)
+            if trim_success:
+                print(f"[Main] 全局粗剪预处理完成，将使用粗剪后的视频进行处理。")
+                active_video = temp_trimmed_video
+            else:
+                print(f"[Main] 全局粗剪未生效，使用原始录屏进行处理。")
+                active_video = input_video
+        except Exception as e:
+            print(f"[Main] 全局智能粗剪失败: {e}，将直接使用原始视频。")
+            active_video = input_video
+            
+    voice = config.get("voice", "zh-CN-YunxiNeural")
+    rate = config.get("rate", "+0%")
+    pitch = config.get("pitch", "+0Hz")
+    vc_config = config.get("voice_cloning", {})
+    
+    # 开始编译与音画合成
+    if segments:
+        print(f"[Main] 检测到脚本含有 {len(segments)} 个时间戳分段，进入【智能音画局部同步】模式。")
+        segment_video_files = []
+        segment_audio_files = []
+        segment_srt_files = []
+        segment_durations = []
+        
+        try:
+            # A. 并行生成分段音频和字幕
+            print("\n[Main] 正在并发请求生成所有分段的配音和字幕文件...")
+            from concurrent.futures import ThreadPoolExecutor
+            
+            def run_gen_tts(idx, text, voice, rate, pitch, seg_audio, seg_srt, vc_config):
+                print(f"   [TTS] 开始生成分段 [{idx+1}] 的音频和字幕...")
+                generate_tts(text, voice, rate, pitch, seg_audio, seg_srt, vc_config=vc_config)
+                print(f"   [TTS] 分段 [{idx+1}] 生成完成。")
+                
+            with ThreadPoolExecutor(max_workers=5) as executor:
+                futures = []
+                for idx, seg in enumerate(segments):
+                    seg_audio = f"{project_dir}/temp_audio_{idx}.mp3"
+                    seg_srt = f"{project_dir}/temp_sub_{idx}.srt"
+                    seg_video = f"{project_dir}/temp_video_{idx}.mp4"
+                    
+                    temp_segment_files.extend([seg_audio, seg_srt, seg_video])
+                    segment_audio_files.append(seg_audio)
+                    segment_srt_files.append(seg_srt)
+                    segment_video_files.append(seg_video)
+                    
+                    futures.append(executor.submit(
+                        run_gen_tts, idx, seg["text"], voice, rate, pitch, seg_audio, seg_srt, vc_config
+                    ))
+                for fut in futures:
+                    fut.result()
+            print("[Main] 所有分段配音和字幕并发生成成功。开始进行音画定位与视频渲染...")
+            
+            # B. 依次对视频切片进行变速对齐与粗剪渲染
+            for idx, seg in enumerate(segments):
+                seg_audio = segment_audio_files[idx]
+                seg_srt = segment_srt_files[idx]
+                seg_video = segment_video_files[idx]
+                
+                print(f"\n>> 正在处理分段 [{idx+1}/{len(segments)}]: 原视频时间 {seg['start']}s -> {seg['end']}s")
+                seg_duration = get_audio_duration(seg_audio)
+                segment_durations.append(seg_duration)
+                
+                process_video_segment(active_video, seg["start"], seg["end"], seg_srt, seg_duration, config, seg_video, freeze_duration=seg.get("freeze", 0.0), freeze_mode=seg.get("mode", "freeze"))
+                
+            # D. 无缝拼接所有处理好的音视频分段
+            print("\n[Main] 正在无缝拼接所有处理好的音视频分段...")
+            ffmpeg_exe = gp.get_ffmpeg_exe()
+            
+            # 写入视频拼接文件列表
+            video_list_txt = f"{project_dir}/temp_video_list.txt"
+            temp_segment_files.append(video_list_txt)
+            with open(video_list_txt, "w", encoding="utf-8") as f:
+                for file in segment_video_files:
+                    f.write(f"file '{os.path.basename(file)}'\n")
+                    
+            # 写入音频拼接文件列表
+            audio_list_txt = f"{project_dir}/temp_audio_list.txt"
+            temp_segment_files.append(audio_list_txt)
+            with open(audio_list_txt, "w", encoding="utf-8") as f:
+                for file in segment_audio_files:
+                    f.write(f"file '{os.path.basename(file)}'\n")
+                    
+            # 合并视频段 (不含进度条)
+            temp_combined_video = f"{project_dir}/temp_combined_video_no_pb.mp4"
+            temp_segment_files.append(temp_combined_video)
+            cmd_v = [ffmpeg_exe, "-y", "-f", "concat", "-safe", "0", "-i", "temp_video_list.txt", "-c", "copy", "temp_combined_video_no_pb.mp4"]
+            subprocess.run(cmd_v, stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True, cwd=project_dir)
+            
+            # 合并配音音频段
+            cmd_a = [ffmpeg_exe, "-y", "-f", "concat", "-safe", "0", "-i", "temp_audio_list.txt", "-c", "copy", "voiceover.mp3"]
+            subprocess.run(cmd_a, stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True, cwd=project_dir)
+            
+            # E. 绘制全局进度条
+            draw_global_progress_bar(temp_combined_video, temp_rendered_video, config, segments=segments)
+            
+            # E.1 绘制用于剪映工程轨道的进度条贴片视频 (黑底或绿底)
+            temp_pb_overlay = f"{project_dir}/temp_progress_bar_overlay.mp4"
+            temp_segment_files.append(temp_pb_overlay)
+            draw_global_progress_bar(temp_combined_video, temp_pb_overlay, config, segments=segments, green_screen=True)
+            
+            # E.5 提取打字机分段时间轴
+            curr_t = 0.0
+            for idx, seg in enumerate(segments):
+                dur = segment_durations[idx]
+                if seg.get("mode") == "typewriter":
+                    typewriter_segs.append((curr_t, dur))
+                curr_t += dur
+            
+            # F. 合并字幕文件为全局 SRT
+            merge_srt_files(segment_srt_files, segment_durations, subtitles_srt)
+            
+            audio_source = voiceover_audio
+            print("[Main] 分段音视频拼接与渲染成功。")
+            
+        except Exception as e:
+            print(f"[Main] [错误] 分段同步流水线执行失败: {e}")
+            clean_temp_files(temp_segment_files)
+            clean_temp_files([temp_trimmed_video])
+            return
+            
+    else:
+        print("[Main] 未检测到分段标签，进入【整片拉伸】常规模式。")
+        try:
+            with open(input_script, "r", encoding="utf-8") as f:
+                script_text = f.read().strip()
+            generate_tts(script_text, voice, rate, pitch, voiceover_audio, subtitles_srt, vc_config=vc_config)
+            print(f"[Main] 配音生成成功: {voiceover_audio}")
+            print(f"[Main] 字幕生成成功: {subtitles_srt}")
+            process_video(active_video, subtitles_srt, voiceover_audio, config, temp_rendered_video)
+            audio_source = voiceover_audio
+        except Exception as e:
+            print(f"[Main] 整片处理失败: {e}")
+            clean_temp_files([temp_trimmed_video])
+            return
+            
+    # 8. 配置与下载背景音乐 (BGM)
+    print("\n[第二步] 正在配置背景音乐...")
+    bgm_config = config.get("bgm", {})
+    bgm_url = bgm_config.get("url", "")
+    bgm_volume = bgm_config.get("volume", 0.12)
+    
+    if bgm_url:
+        bgm_success = download_bgm(bgm_url, bgm_audio)
+        if not bgm_success:
+            print("[警告] 无法获取默认背景音乐，将跳过配乐步骤。")
+            bgm_audio_active = None
+        else:
+            bgm_audio_active = bgm_audio
+    else:
+        bgm_audio_active = None
+        print("[Main] 未配置背景音乐 URL，将不使用背景音乐。")
+        
+    # 9. 音频混音
+    has_bgm = bgm_audio_active and os.path.exists(bgm_audio_active)
+    has_typing = len(typewriter_segs) > 0
+    
+    if has_bgm or has_typing:
+        try:
+            bgm_path_to_mix = bgm_audio_active if has_bgm else None
+            mix_audio(audio_source, bgm_path_to_mix, bgm_volume, mixed_audio, typewriter_segments=typewriter_segs)
+            final_audio_source = mixed_audio
+        except Exception as e:
+            print(f"[Main] 音频混音失败: {e}，将仅使用配音。")
+            final_audio_source = audio_source
+    else:
+        final_audio_source = audio_source
+        
+    # 10. 合并最终成品
+    print("\n[第三步] 正在进行最终音视频封装...")
+    try:
+        merge_video_audio(temp_rendered_video, final_audio_source, final_output)
+        print("="*60)
+        print("🎉 恭喜！AI 视频自动剪辑合成成功！")
+        print(f"👉 最终成品视频已输出至: {os.path.abspath(final_output)}")
+        print(f"👉 生成的配音已保留在: {os.path.abspath(voiceover_audio)}")
+        print(f"👉 生成的字幕已保留在: {os.path.abspath(subtitles_srt)}")
+        print("="*60)
+        
+        # 10.5. 导出剪映工程草稿
+        print("\n[第四步] 正在生成对应的剪映专业版草稿...")
+        try:
+            from utils.jianying_helper import create_jianying_project
+            pb_overlay_file = temp_pb_overlay if os.path.exists(temp_pb_overlay) else None
+            create_jianying_project(
+                segments=segments,
+                video_path=input_video,
+                srt_path=subtitles_srt,
+                bgm_path=bgm_audio_active,
+                bgm_volume=bgm_volume,
+                project_name=project_name,
+                config=config,
+                green_pb_path=pb_overlay_file
+            )
+        except Exception as e_draft:
+            print(f"[Main] [警告] 生成剪映草稿失败: {e_draft}")
+    except Exception as e:
+        print(f"[Main] 封装视频合并失败: {e}")
+    finally:
+        # 11. 清理所有临时文件
+        print("\n[第五步] 正在清理临时缓存...")
+        clean_temp_files([temp_rendered_video, mixed_audio, temp_trimmed_video])
+        clean_temp_files(temp_segment_files)
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,37 @@
+# Python cache
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+
+# Project outputs & temporary files (avoid pushing large videos/audios)
+projects/
+jianying_drafts/
+my_test_draft/
+test_fade_draft/
+test_image_draft/
+test_transition_draft/
+temp_script.txt
+temp_test_script.txt
+script_transition_test.txt
+
+# Media files
+*.mp4
+*.avi
+*.mkv
+*.mov
+*.mp3
+*.wav
+*.m4a
+*.aac
+*.png
+*.jpg
+*.jpeg
+*.webp
+
+# IDEs
+.idea/
+.vscode/
+venv/
+.venv/
+.python-version

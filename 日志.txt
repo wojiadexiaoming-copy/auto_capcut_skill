@@ -1,0 +1,117 @@
+X:\pythonXiangMu\自动剪辑skill>python main.py
+============================================================
+        AI 视频自动剪辑与配音工具 v1.2.1
+============================================================
+[Main] 成功加载全局配置。
+
+[第一步] 正在解析解说脚本分段...
+[Main] 检测到脚本含有 5 个时间戳分段，进入【智能音画局部同步】模式。
+
+[Main] 正在并发请求生成所有分段的配音和字幕文件...
+   [TTS] 开始生成分段 [1] 的音频和字幕...
+   [TTS] 开始生成分段 [2] 的音频和字幕...
+   [TTS] 开始生成分段 [3] 的音频和字幕...
+   [TTS] 开始生成分段 [4] 的音频和字幕...
+   [TTS] 开始生成分段 [5] 的音频和字幕...
+[TTS Cloner] 未配置 voice_id，正在检测云端是否有现成的克隆声音 'MyClonedVoice'...
+[TTS Cloner] 未配置 voice_id，正在检测云端是否有现成的克隆声音 'MyClonedVoice'...
+[TTS Cloner] 未配置 voice_id，正在检测云端是否有现成的克隆声音 'MyClonedVoice'...
+[TTS Cloner] 自动检索到已有的克隆声音 ID: 03a6662cf53e43e18c89a7f1d09332a4
+[TTS Cloner] 正在调用 Fish Audio S2.1 Pro 免费接口 (s2.1-pro-free) 合成配音...
+[TTS Cloner] 未配置 voice_id，正在检测云端是否有现成的克隆声音 'MyClonedVoice'...
+[TTS Cloner] 未配置 voice_id，正在检测云端是否有现成的克隆声音 'MyClonedVoice'...
+[TTS Cloner] 自动检索到已有的克隆声音 ID: 03a6662cf53e43e18c89a7f1d09332a4
+[TTS Cloner] 正在调用 Fish Audio S2.1 Pro 免费接口 (s2.1-pro-free) 合成配音...
+[TTS Cloner] 自动检索到已有的克隆声音 ID: 03a6662cf53e43e18c89a7f1d09332a4
+[TTS Cloner] 正在调用 Fish Audio S2.1 Pro 免费接口 (s2.1-pro-free) 合成配音...
+[TTS Cloner] 自动检索到已有的克隆声音 ID: 03a6662cf53e43e18c89a7f1d09332a4
+[TTS Cloner] 正在调用 Fish Audio S2.1 Pro 免费接口 (s2.1-pro-free) 合成配音...
+[TTS Cloner] 自动检索到已有的克隆声音 ID: 03a6662cf53e43e18c89a7f1d09332a4
+[TTS Cloner] 正在调用 Fish Audio S2.1 Pro 免费接口 (s2.1-pro-free) 合成配音...
+[TTS Cloner] 克隆配音合成成功，已覆盖本地缓存。
+   [TTS] 分段 [3] 生成完成。
+[TTS Cloner] 克隆配音合成成功，已覆盖本地缓存。
+   [TTS] 分段 [4] 生成完成。
+[TTS Cloner] 克隆配音合成成功，已覆盖本地缓存。
+   [TTS] 分段 [2] 生成完成。
+[TTS Cloner] 克隆配音合成成功，已覆盖本地缓存。
+   [TTS] 分段 [5] 生成完成。
+[TTS Cloner] 克隆配音合成成功，已覆盖本地缓存。
+   [TTS] 分段 [1] 生成完成。
+[Main] 所有分段配音和字幕并发生成成功。开始进行音画定位与视频渲染...
+
+>> 正在处理分段 [1/5]: 原视频时间 0s -> 20s
+   [Smart Trim] 片段内粗剪：帧数从 1200 减少至 354 (剔除了 14.10 秒无操作画面)
+
+>> 正在处理分段 [2/5]: 原视频时间 20s -> 35s
+   [Smart Trim] 片段内粗剪：帧数从 900 减少至 324 (剔除了 9.60 秒无操作画面)
+
+>> 正在处理分段 [3/5]: 原视频时间 35s -> 49s
+   [Smart Trim] 片段内粗剪：帧数从 600 减少至 457 (剔除了 2.38 秒无操作画面)
+
+>> 正在处理分段 [4/5]: 原视频时间 49s -> 62s
+
+>> 正在处理分段 [5/5]: 原视频时间 62s -> 82s
+
+[Main] 正在无缝拼接所有处理好的音视频分段...
+[Video Helper] 正在为完整视频绘制全局进度条...
+[Video Helper] 全局进度条绘制完毕。
+[Main] 分段音视频拼接与渲染成功。
+
+[第二步] 正在配置背景音乐...
+[BGM] 背景音乐已存在: bgm.mp3
+[Audio Mixer] 正在进行音频混音...
+[Audio Mixer] 音频合成成功: temp_mixed_audio.mp3
+
+[第三步] 正在进行最终音视频封装...
+[Main] 正在将画面与混音音频合并...
+[Main] 视频音频合并成功: output.mp4
+============================================================
+🎉 恭喜！AI 视频自动剪辑合成成功！
+👉 最终成品视频已输出至: X:\pythonXiangMu\自动剪辑skill\output.mp4
+👉 生成的配音已保留在: X:\pythonXiangMu\自动剪辑skill\voiceover.mp3
+👉 生成的字幕已保留在: X:\pythonXiangMu\自动剪辑skill\subtitles.srt
+============================================================
+
+[第四步] 正在生成对应的剪映专业版草稿...
+[Jianying Draft] 正在复制视频素材到草稿 assets 文件夹...
+[Jianying Draft] 正在复制背景音乐素材到草稿 assets 文件夹...
+  [Jianying Draft] 已为分段 [2] 添加转场: 叠化 (0.5s)
+  [Jianying Draft] 已为分段 [3] 添加转场: 叠化 (0.5s)
+  [Jianying Draft] 已为分段 [4] 添加转场: 叠化 (0.5s)
+  [Jianying Draft] 已为分段 [5] 添加转场: 叠化 (0.5s)
+  [Jianying Draft] 已为背景音乐添加片尾淡出: 2.0s
+[Jianying Draft] 背景音乐添加完成。
+[Jianying Draft] 已成功更新 draft_meta_info.json 中的路径: X:/pythonXiangMu/自动剪辑skill/jianying_drafts/自动剪辑草稿
+[Jianying Draft] 正在对草稿中的素材绝对路径进行跨设备物理路径映射...
+  [Jianying Draft] 已成功映射文件中的路径: draft_content.json
+  [Jianying Draft] 已成功映射文件中的路径: draft_meta_info.json
+[Jianying Draft] 跨设备物理路径映射处理完成。
+============================================================
+[Jianying Draft] 成功生成剪映专业版工程草稿！
+[Jianying Draft] 草稿路径: X:\pythonXiangMu\自动剪辑skill\jianying_drafts\自动剪辑草稿
+[Jianying Draft] 提示: 本机未检测到剪映PC草稿文件夹。您可以手动将该文件夹拷贝到您剪映草稿目录下使用：
+   路径参考: %LOCALAPPDATA%\JianyingPro\User Data\Projects\com.lveditor.draft\
+============================================================
+
+[第五步] 正在清理临时缓存...
+[Main] 已清理临时文件: temp_rendered_video.mp4
+[Main] 已清理临时文件: temp_mixed_audio.mp3
+[Main] 已清理临时文件: temp_audio_0.mp3
+[Main] 已清理临时文件: temp_sub_0.srt
+[Main] 已清理临时文件: temp_video_0.mp4
+[Main] 已清理临时文件: temp_audio_1.mp3
+[Main] 已清理临时文件: temp_sub_1.srt
+[Main] 已清理临时文件: temp_video_1.mp4
+[Main] 已清理临时文件: temp_audio_2.mp3
+[Main] 已清理临时文件: temp_sub_2.srt
+[Main] 已清理临时文件: temp_video_2.mp4
+[Main] 已清理临时文件: temp_audio_3.mp3
+[Main] 已清理临时文件: temp_sub_3.srt
+[Main] 已清理临时文件: temp_video_3.mp4
+[Main] 已清理临时文件: temp_audio_4.mp3
+[Main] 已清理临时文件: temp_sub_4.srt
+[Main] 已清理临时文件: temp_video_4.mp4
+[Main] 已清理临时文件: temp_video_list.txt
+[Main] 已清理临时文件: temp_audio_list.txt
+[Main] 已清理临时文件: temp_combined_video_no_pb.mp4

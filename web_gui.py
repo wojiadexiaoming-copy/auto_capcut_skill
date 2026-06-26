@@ -1,0 +1,215 @@
+import os
+import sys
+import yaml
+import json
+import threading
+import subprocess
+import webbrowser
+from flask import Flask, render_template, jsonify, request
+
+app = Flask(__name__, template_folder="templates")
+
+# 全局运行状态与日志缓存
+process_running = False
+log_buffer = []
+log_lock = threading.Lock()
+
+def load_config():
+    config_path = "config.yaml"
+    if not os.path.exists(config_path):
+        return {}
+    with open(config_path, "r", encoding="utf-8") as f:
+        return yaml.safe_load(f)
+
+def save_config(config_data):
+    config_path = "config.yaml"
+    with open(config_path, "w", encoding="utf-8") as f:
+        yaml.safe_dump(config_data, f, allow_unicode=True, default_flow_style=False)
+
+def run_subprocess_pipeline(cmd):
+    global process_running, log_buffer
+    process_running = True
+    with log_lock:
+        log_buffer.clear()
+        log_buffer.append(">>> 启动剪辑流水线中...\n")
+        log_buffer.append(f">>> 执行命令: {' '.join(cmd)}\n\n")
+    
+    # 启动进程，并将 stderr 合并到 stdout
+    proc = subprocess.Popen(
+        cmd,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        bufsize=1,
+        shell=False
+    )
+    
+    # 逐行读取输出并追加到全局日志缓存
+    for line in proc.stdout:
+        with log_lock:
+            log_buffer.append(line)
+        print(line, end="") # 打印在控制台
+        
+    proc.wait()
+    process_running = False
+    with log_lock:
+        log_buffer.append(f"\n>>> 任务结束！退出码: {proc.returncode} <<<\n")
+
+@app.route("/")
+def index():
+    return render_template("index.html")
+
+@app.route("/api/config", methods=["GET", "POST"])
+def manage_config():
+    if request.method == "GET":
+        return jsonify(load_config())
+    else:
+        new_config = request.json
+        save_config(new_config)
+        return jsonify({"success": True, "message": "配置保存成功！"})
+
+@app.route("/api/select_file", methods=["POST"])
+def select_file():
+    # 采用 Tkinter 打开系统级原生文件对话框
+    file_type = request.json.get("type", "video") # video, audio, image
+    
+    import tkinter as tk
+    from tkinter import filedialog
+    
+    root = tk.Tk()
+    root.withdraw()
+    root.attributes("-topmost", True) # 置顶防止被网页遮挡
+    
+    file_path = ""
+    if file_type == "video":
+        file_path = filedialog.askopenfilename(
+            title="选择视频文件",
+            filetypes=[("视频文件", "*.mp4;*.mov;*.avi;*.mkv"), ("所有文件", "*.*")]
+        )
+    elif file_type == "audio":
+        file_path = filedialog.askopenfilename(
+            title="选择音频文件",
+            filetypes=[("音频文件", "*.mp3;*.wav;*.m4a;*.aac"), ("所有文件", "*.*")]
+        )
+    elif file_type == "image":
+        file_path = filedialog.askopenfilename(
+            title="选择站位肖像图",
+            filetypes=[("图片文件", "*.png;*.jpg;*.jpeg;*.webp"), ("所有文件", "*.*")]
+        )
+        
+    root.destroy()
+    
+    if file_path:
+        # 统一把斜杠替换为正斜杠方便处理
+        file_path = file_path.replace("\\", "/")
+        return jsonify({"success": True, "path": file_path})
+    return jsonify({"success": False, "path": ""})
+
+@app.route("/api/run", methods=["POST"])
+def run_pipeline():
+    global process_running
+    if process_running:
+        return jsonify({"success": False, "message": "流水线当前正在运行中，请勿重复提交！"})
+        
+    data = request.json
+    video_path = data.get("video", "recording.mp4").strip()
+    bgm_path = data.get("bgm", "").strip()
+    avatar_path = data.get("avatar", "").strip()
+    project_name = data.get("project_name", "").strip()
+    mode = data.get("mode", "director") # director: 智能导演+剪辑, compile: 仅执行拼接合成
+    
+    if not video_path or not os.path.exists(video_path):
+        return jsonify({"success": False, "message": f"未找到输入视频文件: {video_path}"})
+        
+    # 保存配置
+    config_data = load_config()
+    if bgm_path:
+        if "bgm" not in config_data:
+            config_data["bgm"] = {}
+        config_data["bgm"]["url"] = bgm_path
+    if avatar_path:
+        if "avatar" not in config_data:
+            config_data["avatar"] = {}
+        config_data["avatar"]["path"] = avatar_path
+    save_config(config_data)
+    
+    # 构造执行命令
+    cmd = [sys.executable, "main.py", "--video", video_path]
+    if bgm_path:
+        cmd.extend(["--bgm", bgm_path])
+    if avatar_path:
+        cmd.extend(["--avatar", avatar_path])
+    if project_name:
+        cmd.extend(["--project-name", project_name])
+        
+    # 如果是“仅执行拼接”模式，代表剧本已存在，我们需要确保不触发大模型导演。
+    if mode == "compile":
+        if project_name:
+            script_path = f"projects/{project_name}/script.txt"
+        else:
+            script_path = "script.txt"
+            
+        if not os.path.exists(script_path):
+            return jsonify({"success": False, "message": f"模式为【仅剪辑拼接】，但在当前项目路径下未找到剪辑剧本 {script_path}！请先执行智能导演生成剧本。"})
+        cmd.extend(["--script", script_path])
+        
+    # 在后台线程运行，防止阻塞 Flask 服务
+    thread = threading.Thread(target=run_subprocess_pipeline, args=(cmd,))
+    thread.start()
+    
+    return jsonify({"success": True, "message": "流水线启动成功，请查看日志！"})
+
+@app.route("/api/logs", methods=["GET"])
+def get_logs():
+    global process_running, log_buffer
+    with log_lock:
+        return jsonify({
+            "running": process_running,
+            "logs": "".join(log_buffer)
+        })
+
+@app.route("/api/projects", methods=["GET"])
+def get_projects():
+    projects_dir = "projects"
+    project_list = []
+    if os.path.exists(projects_dir) and os.path.isdir(projects_dir):
+        for name in os.listdir(projects_dir):
+            sub_dir = os.path.join(projects_dir, name)
+            if os.path.isdir(sub_dir):
+                video_file = os.path.join(sub_dir, f"{name}.mp4")
+                script_file = os.path.join(sub_dir, "script.txt")
+                has_video = os.path.exists(video_file)
+                has_script = os.path.exists(script_file)
+                
+                import time
+                mtime = os.path.getmtime(sub_dir)
+                time_str = time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(mtime))
+                
+                project_list.append({
+                    "name": name,
+                    "folder": sub_dir.replace("\\", "/"),
+                    "has_video": has_video,
+                    "has_script": has_script,
+                    "time": time_str
+                })
+    project_list.sort(key=lambda x: x["time"], reverse=True)
+    return jsonify(project_list)
+
+@app.route("/api/open_folder", methods=["POST"])
+def open_folder():
+    folder_path = request.json.get("folder", "")
+    if folder_path and os.path.exists(folder_path):
+        abs_path = os.path.abspath(folder_path)
+        try:
+            os.startfile(abs_path)
+            return jsonify({"success": True, "message": "已打开资源管理器！"})
+        except Exception as e:
+            return jsonify({"success": False, "message": f"打开文件夹失败: {e}"})
+    return jsonify({"success": False, "message": "路径不存在！"})
+
+def start_server():
+    webbrowser.open("http://127.0.0.1:5000")
+    app.run(host="127.0.0.1", port=5000, debug=False)
+
+if __name__ == "__main__":
+    start_server()

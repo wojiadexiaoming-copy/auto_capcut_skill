@@ -1,0 +1,9 @@
+edge-tts
+opencv-python
+pillow
+numpy
+pyyaml
+imageio-ffmpeg
+requests
+google-generativeai
+fish-audio-sdk

@@ -1,0 +1,131 @@
+import asyncio
+import edge_tts
+from edge_tts import SubMaker
+import requests
+import json
+import os
+
+async def generate_tts_async(text, voice, rate, pitch, output_audio, output_srt):
+    """
+    使用 edge-tts 异步生成配音音频和相应的 SRT 字幕文件。
+    """
+    communicate = edge_tts.Communicate(text, voice, rate=rate, pitch=pitch)
+    submaker = SubMaker()
+    
+    with open(output_audio, "wb") as audio_file:
+        async for chunk in communicate.stream():
+            if chunk["type"] == "audio":
+                audio_file.write(chunk["data"])
+            elif chunk["type"] in ("WordBoundary", "SentenceBoundary"):
+                submaker.feed(chunk)
+                
+    # 生成并写入 SRT 字幕文件
+    srt_content = submaker.get_srt()
+    with open(output_srt, "w", encoding="utf-8") as srt_file:
+        srt_file.write(srt_content)
+
+def call_voice_cloning_api(text, vc_config, output_audio):
+    """
+    调用云端声音克隆 API (Fish Audio 或 ElevenLabs) 生成专属音色配音。
+    对于 Fish Audio，将直接使用其最新的 S2.1 Pro 免费克隆 API (s2.1-pro-free)。
+    如果配置里未填 voice_id，程序会自动读取本地“自己的音色.MP3”在云端创建克隆声音模型，零门槛使用！
+    """
+    provider = vc_config.get("provider", "fishaudio").lower()
+    api_key = vc_config.get("api_key", "").strip()
+    voice_id = vc_config.get("voice_id", "").strip()
+    ref_audio = vc_config.get("reference_audio", "自己的音色.MP3")
+    
+    if not api_key:
+        print("[TTS Cloner] [警告] 未配置 API Key！自动降级使用微软默认男声。")
+        return False
+        
+    try:
+        if provider == "fishaudio":
+            from fishaudio import FishAudio
+            client = FishAudio(api_key=api_key)
+            
+            # 如果没有指定 voice_id，尝试在用户云端账户中查找是否有同名克隆声
+            if not voice_id:
+                print("[TTS Cloner] 未配置 voice_id，正在检测云端是否有现成的克隆声音 'MyClonedVoice'...")
+                voices = client.voices.list(page_size=20, self_only=True)
+                for item in voices.items:
+                    title = getattr(item, 'title', getattr(item, 'name', ''))
+                    if title == "MyClonedVoice":
+                        voice_id = item.id
+                        print(f"[TTS Cloner] 自动检索到已有的克隆声音 ID: {voice_id}")
+                        break
+                
+                # 如果没找到，并且本地存在录音文件，则自动上传上传创建
+                if not voice_id:
+                    if not os.path.exists(ref_audio):
+                        print(f"[TTS Cloner] [错误] 目录中未找到您的声音录音文件 '{ref_audio}'！")
+                        print("[TTS Cloner] 请先录制一小段您的声音（15s左右），重命名为 '自己的音色.MP3' 放入当前文件夹。")
+                        return False
+                    
+                    print(f"[TTS Cloner] 正在上传 '{ref_audio}' 在您的云端账户中自动创建声音克隆...")
+                    with open(ref_audio, "rb") as f:
+                        voice_model = client.voices.create(
+                            title="MyClonedVoice",
+                            voices=[f.read()],
+                            description="AI Video Editor custom voice clone",
+                            visibility="private"
+                        )
+                    voice_id = voice_model.id
+                    print(f"[TTS Cloner] 克隆模型上传并创建成功！分配的声音 ID 为: {voice_id}")
+            
+            # 调用 S2.1 Pro 免费接口合成配音
+            print(f"[TTS Cloner] 正在调用 Fish Audio S2.1 Pro 免费接口 (s2.1-pro-free) 合成配音...")
+            audio_data = client.tts.convert(
+                text=text,
+                reference_id=voice_id,
+                model="s2.1-pro-free"
+            )
+            
+            with open(output_audio, "wb") as f:
+                f.write(audio_data)
+            print(f"[TTS Cloner] 克隆配音合成成功，已覆盖本地缓存。")
+            return True
+            
+        elif provider == "elevenlabs":
+            url = f"https://api.elevenlabs.io/v1/text-to-speech/{voice_id}"
+            headers = {
+                "xi-api-key": api_key,
+                "Content-Type": "application/json"
+            }
+            payload = {
+                "text": text,
+                "model_id": "eleven_multilingual_v2"
+            }
+            print(f"[TTS Cloner] 正在通过 ElevenLabs 接口合成专属克隆配音...")
+            res = requests.post(url, headers=headers, json=payload, timeout=45)
+            if res.status_code == 200:
+                with open(output_audio, "wb") as f:
+                    f.write(res.content)
+                print(f"[TTS Cloner] ElevenLabs 克隆配音合成成功。")
+                return True
+            else:
+                print(f"[TTS Cloner] [错误] ElevenLabs 合成失败 (代码: {res.status_code}): {res.text}")
+                return False
+                
+        else:
+            print(f"[TTS Cloner] 未知的服务商: {provider}。")
+            return False
+            
+    except Exception as e:
+        print(f"[TTS Cloner] [异常] 声音克隆合成失败: {e}")
+        print("[TTS Cloner] 自动触发降级机制：本次合成将使用微软默认阳光男声。")
+        return False
+
+def generate_tts(text, voice, rate, pitch, output_audio, output_srt, vc_config=None):
+    """
+    同步包装器。如果启用了声音克隆且配置正确，则合成克隆音色；
+    同时在背景使用 edge-tts 生成精确的字幕时间轴。
+    """
+    # Step 1: 无论是否克隆，都调用 edge-tts 生成精确的 srt 字幕时间轴
+    asyncio.run(generate_tts_async(text, voice, rate, pitch, output_audio, output_srt))
+    
+    # Step 2: 如果开启了声音克隆，使用克隆的配音覆盖刚才生成的默认配音
+    if vc_config and vc_config.get("enabled", False):
+        success = call_voice_cloning_api(text, vc_config, output_audio)
+        if not success:
+            print("[TTS Cloner] 声音克隆降级机制已激活：使用微软阳光男声备份。")

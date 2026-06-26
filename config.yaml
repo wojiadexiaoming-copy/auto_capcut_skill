@@ -1,0 +1,91 @@
+# 语音配置
+voice: "zh-CN-YunxiNeural"  # 微软阳光男声 (备份/降级使用)
+rate: "+0%"                  # 语速增减 (+10%, -5% 等)
+pitch: "+0Hz"                # 音调
+
+# Gemini 大模型配置 (用于自动观看视频、理解操作并生成自媒体教程台词)
+gemini:
+  api_key: "YOUR_GEMINI_API_KEY" # 您提供的 Google AI Studio API Key (若失效，请按提示重新生成以 AIzaSy 开头的 Key)
+  model: "gemini-flash-lite-latest"  # 使用轻量且多模态理解极强的模型
+
+# 声音克隆配置 (已启用您的 Fish Audio API)
+voice_cloning:
+  enabled: false              # 已开启声音克隆
+  provider: "fishaudio"      # 克隆服务商: Fish Audio (使用其最新的 S2.1 Pro 免费接口)
+  api_key: "YOUR_FISHAUDIO_API_KEY" # 您提供的 Fish Audio API Key
+  voice_id: ""               # 留空，程序会自动在您的账户中查找或自动上传“自己的音色.MP3”进行克隆
+  reference_audio: "自己的音色.MP3" # 本地参考音频文件名
+
+# 智能粗剪 (自动检测并裁剪静止画面/无操作废片)
+smart_trim:
+  enabled: false             # 是否开启智能废片裁剪
+  min_static_duration: 1.5   # 静止画面超过该秒数则进行裁剪 (秒)
+  difference_threshold: 0.8  # 灰度变化阈值 (低于该值认为画面静止。建议 0.5 - 1.5)
+
+# 字幕配置
+subtitle:
+  style: "stroke"            # stroke: 现代文字描边 (推荐), capsule: 自适应精致圆角胶囊, classic: 半透明黑色底框
+  font_size: 32              # 字体大小
+  font_color: [255, 255, 255] # 白色 (BGR格式)
+  bg_color: [0, 0, 0, 120]    # 半透明黑色底框 (classic模式使用)
+  stroke_width: 3            # 描边粗细 (stroke模式使用)
+  stroke_color: [0, 0, 0]    # 描边颜色 (BGR格式: 黑色) (stroke模式使用)
+  bottom_margin: 75          # 距离底部的像素
+
+# 进度条配置
+progress_bar:
+  enabled: true
+  type: "chapter"                  # chapter: 章节分段进度条, classic: 传统无分段进度条
+  position: "top"                  # top: 顶部 (默认), bottom: 底部
+  height: 72                       # 进度条高度 (从 52 提升到 72，提高辨识度)
+  opacity: 0.82                    # 进度条整体透明度
+  color: [112, 144, 192]           # BGR for #C09070 (已播放高亮颜色)
+  bg_color: [212, 228, 237]        # BGR for #EDE4D4 (未播放背景色)
+  divider_color: [168, 191, 203]   # BGR for #CBBFA8 (分段线颜色)
+  text_color: [32, 50, 74]         # BGR for #4A3220 (文字颜色)
+  font_size: 20                    # 章节名主字号 (从 15 提升到 20，更清晰)
+  overlay_bg: "green"              # green: 绿幕 (默认), black: 黑底自动滤色
+  resolution_scale: 2.0            # 绿幕贴片分辨率缩放比例 (默认 2.0，即 1080p 视频生成 4K 贴片)
+
+
+# 混音配置
+bgm:
+  volume: 0.12               # 背景音乐音量比例
+  url: "https://www.soundhelix.com/examples/mp3/SoundHelix-Song-1.mp3" # 默认背景音乐下载地址
+
+# 视频对齐配置
+alignment:
+  mode: "speed_match"        # 对齐模式: speed_match (自动变速) 或 freeze_last_frame (末尾冻结)
+
+# 剪映专业版草稿配置 (跨设备协作路径映射)
+jianying:
+  enabled: true
+  project_name: "自动剪辑草稿"
+  # 当运行脚本的电脑与主剪辑电脑不一致时，通过此映射替换 JSON 里的物理绝对路径，彻底解决“素材丢失”报错。
+  path_mapping:
+    # 格式: "运行脚本电脑上的本地绝对路径前缀": "主剪辑电脑上的物理绝对路径前缀"
+    "X:/pythonXiangMu/自动剪辑skill/jianying_drafts": "F:/JianyingPro Drafts"
+    "X:/pythonXiangMu/自动剪辑skill": "H:/AIXieDeXiangMu/pythonXiangMu/自动剪辑skill"
+  
+  # 剪映专业版字幕样式与位置精细调节
+  subtitle:
+    size: 5.5                  # 剪映中的字号 (建议范围 4.0 - 8.0)
+    transform_y: -0.8          # 字幕垂直位置比例 (建议值 -0.8 到 -0.7，负值越靠底部)
+    align: 1                   # 对齐方式 (0: 左对齐, 1: 居中对齐, 2: 右对齐)
+    border_width: 30.0         # 描边宽度
+    border_color: [0.0, 0.0, 0.0] # 描边颜色 (RGB 格式, 0.0 到 1.0)
+
+  # 剪映专业版转场与淡入淡出设置
+  transition:
+    enabled: true              # 是否在分段视频之间添加转场
+    type: "叠化"               # 转场类型 (如 "叠化", "闪白", "黑晃" 等)
+    duration: 0.5              # 转场时长 (秒)
+  
+  # 音频淡入淡出设置
+  audio_fade:
+    bgm_fade_out: 2.0          # 背景音乐片尾淡出时长 (秒)
+
+# 口播肖像占位图设置
+avatar:
+  enabled: true
+  path: "站位/站位 (2).png"

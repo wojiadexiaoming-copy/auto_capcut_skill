@@ -1,0 +1,390 @@
+import os
+import time
+import json
+import google.generativeai as genai
+import google.generativeai.client as client_mod
+import googleapiclient.http
+import googleapiclient.discovery
+import httplib2
+
+# 兼容性补丁：由于 Google AI Studio 新生成的 API Key 格式为 AQ. 开头，
+# 传统的 Google Discovery 服务会因为 URL 中带有该 Key 而报错 (API_KEY_INVALID)。
+# 这里通过 monkey patch 允许在没有 Key 的情况下获取公开的 API 描述文档，从而正常进行文件上传。
+def _patched_setup_discovery_api(self, metadata=()):
+    api_key = self._client_options.api_key
+    if api_key is None:
+        raise ValueError(
+            "Invalid operation: Uploading to the File API requires an API key. Please provide a valid API key."
+        )
+
+    # 在请求 API 描述文档时不传递 API key (该文档为公开内容)
+    uri = f"{client_mod.GENAI_API_DISCOVERY_URL}?version=v1beta"
+    request = googleapiclient.http.HttpRequest(
+        http=httplib2.Http(),
+        postproc=lambda resp, content: (resp, content),
+        uri=uri,
+        headers=dict(metadata),
+    )
+    response, content = request.execute()
+    request.http.close()
+
+    if response.status != 200:
+        raise RuntimeError(f"Failed to fetch discovery doc: {response.status} - {content.decode('utf-8')}")
+
+    discovery_doc = content.decode("utf-8")
+    self._local.discovery_api = googleapiclient.discovery.build_from_document(
+        discovery_doc, developerKey=api_key
+    )
+
+# 应用补丁
+client_mod.FileServiceClient._setup_discovery_api = _patched_setup_discovery_api
+
+
+def send_message_with_retry(chat, content, generation_config=None, max_retries=6, initial_delay=10):
+    import time
+    delay = initial_delay
+    for attempt in range(max_retries):
+        try:
+            if generation_config:
+                return chat.send_message(content, generation_config=generation_config)
+            else:
+                return chat.send_message(content)
+        except Exception as e:
+            is_rate_limit = "429" in str(e) or "resourceexhausted" in str(e).lower() or "quota" in str(e).lower()
+            if is_rate_limit and attempt < max_retries - 1:
+                print(f"   [Gemini Helper] 触发 API 限流 (429/ResourceExhausted)，将在 {delay} 秒后重试 (尝试 {attempt+1}/{max_retries})...")
+                time.sleep(delay)
+                delay *= 2  # 指数退避
+            else:
+                raise e
+
+
+def detect_motion_intervals(video_path, threshold=0.1):
+    import cv2
+    import numpy as np
+    
+    cap = cv2.VideoCapture(video_path)
+    if not cap.isOpened():
+        return "无法打开视频进行活动分析", 0.0
+        
+    fps = cap.get(cv2.CAP_PROP_FPS)
+    total_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
+    duration = total_frames / fps if fps > 0 else 0.0
+    
+    prev_gray = None
+    frame_diffs = []
+    
+    for idx in range(total_frames):
+        ret, frame = cap.read()
+        if not ret:
+            break
+        gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+        if prev_gray is not None:
+            diff = cv2.absdiff(prev_gray, gray)
+            mean_diff = np.mean(diff)
+            frame_diffs.append((idx, mean_diff))
+        prev_gray = gray
+        
+    cap.release()
+    
+    seconds = int(np.ceil(duration))
+    sec_states = []
+    for s in range(seconds):
+        start_frame = int(s * fps)
+        end_frame = int((s + 1) * fps)
+        diffs_in_sec = [d[1] for d in frame_diffs if start_frame <= d[0] < end_frame]
+        avg_diff = np.mean(diffs_in_sec) if diffs_in_sec else 0.0
+        state = "MOTION" if avg_diff > threshold else "STATIC"
+        sec_states.append(state)
+        
+    intervals = []
+    if not sec_states:
+        return "视频没有内容", duration
+        
+    current_state = sec_states[0]
+    start_sec = 0
+    
+    def format_time(sec):
+        m = sec // 60
+        s = sec % 60
+        return f"{m}:{s:02d}"
+        
+    for s in range(1, len(sec_states)):
+        if sec_states[s] != current_state:
+            intervals.append({
+                "start": start_sec,
+                "end": s,
+                "state": current_state
+            })
+            start_sec = s
+            current_state = sec_states[s]
+            
+    intervals.append({
+        "start": start_sec,
+        "end": len(sec_states),
+        "state": current_state
+    })
+    
+    result = []
+    for interval in intervals:
+        start_str = format_time(interval["start"])
+        end_str = format_time(interval["end"])
+        state_str = "画面有操作/运动" if interval["state"] == "MOTION" else "画面静止/悬停"
+        result.append(f"- {start_str} - {end_str}: {state_str}")
+        
+    return "\n".join(result), duration
+
+
+def generate_script_from_video(video_path, config, output_script_path="script.txt"):
+    """
+    双阶段 AI 导演 (Double-Pass AI Director) 闭环流程：
+    1. 上传视频给 Gemini, 让其 grease视频核心操作动作，并写出通俗易懂的台词草稿；
+    2. 本地调用 TTS 接口生成配音，测量得到每一句台词的精确朗读时长；
+    3. 将配音时长反馈给同一会话的 Gemini，Gemini 作为导演微调并重构视频的时间轴区间，确保画面动作与声音完全对齐；
+    4. 写入本地 script.txt，供后续工程渲染。
+    """
+    # 局部导入，防止循环依赖
+    from utils.tts_helper import generate_tts
+    from utils.video_helper import get_audio_duration
+
+    # 0. 运行本地计算机视觉检测，分析视频物理时长与活动时间轴
+    print("\n[Gemini Director] 正在进行本地计算机视觉预分析，检测画面运动与静止时间轴...")
+    try:
+        intervals_str, video_duration = detect_motion_intervals(video_path)
+        print(f"[Gemini Director] 本地分析完成。视频物理时长: {video_duration:.2f}秒")
+        print("[Gemini Director] 画面活动时间轴:\n" + intervals_str)
+    except Exception as e_cv:
+        print(f"[Gemini Director] [警告] 本地 CV 分析失败: {e_cv}，将直接进行云端分析。")
+        intervals_str = "（本地检测失败，请直接通过你的多模态能力自行识别时间轴）"
+        video_duration = 0.0
+
+    # 1. 优先获取环境变量，其次获取 YAML 配置
+    api_key = os.environ.get("GEMINI_API_KEY", "").strip()
+    if not api_key:
+        gemini_config = config.get("gemini", {})
+        api_key = gemini_config.get("api_key", "").strip()
+        
+    if not api_key:
+        print("[Gemini Director] [错误] 未检测到 GEMINI_API_KEY 环境变量，也未在 config.yaml 中配置 API Key！")
+        return False
+        
+    # 初始化 Gemini
+    genai.configure(api_key=api_key)
+    
+    # 2. 上传视频文件至 Google API
+    print(f"\n[Gemini Director] [Pass 1] 正在上传视频 '{video_path}' 进行多模态动作拆解...")
+    try:
+        video_file = genai.upload_file(path=video_path)
+        print(f"[Gemini Director] 视频已上传，等待 Google 服务器处理 (File ID: {video_file.name})...")
+        
+        # 轮询状态
+        while video_file.state.name == "PROCESSING":
+            time.sleep(4)
+            video_file = genai.get_file(name=video_file.name)
+            print(f"[Gemini Director] 服务器处理中，当前状态: {video_file.state.name}...")
+            
+        if video_file.state.name == "FAILED":
+            print("[Gemini Director] [错误] 视频解析失败，Google 返回 FAILED。")
+            return False
+            
+        print("[Gemini Director] 视频上传完成。开始第一阶段分析（写台词草稿）...")
+        
+        # 3. 开启 Gemini 聊天会话，保持上下文
+        model_name = config.get("gemini", {}).get("model", "gemini-1.5-flash")
+        model = genai.GenerativeModel(model_name=model_name)
+        chat = model.start_chat()
+        
+        # 第一阶段 Prompt (语速与定格规划)
+        prompt_pass1 = f"""
+        你是一个拥有百万粉丝的自媒体科技博主和金牌视频剪辑专家。
+        请仔细观看这段无声的操作录屏视频，识别其中每一个核心操作步骤。
+        
+        【视频物理属性与活动时间轴参考（由本地计算机视觉算法检测提供）】
+        - 视频总时长: {video_duration:.2f} 秒
+        - 画面活动时间轴:
+        {intervals_str}
+        
+        请结合上述物理活动时间轴以及你对视频的语义理解，将视频划分为几个逻辑上独立的连续分段。
+        在划分时，请生成：
+        1. 一个简短的章节标题 (visual_event_title)，必须极其简短精炼 (3-6个汉字，如“福利介绍”、“表单填写”、“资格说明”)，用于在底部的章节进度条上展示。
+        2. 一个画面动作详细说明 (visual_event_description)，说明这一段画面里用户具体在操作什么（如“展示项目优势”、“开始输入名字”、“点击提交按钮”）。
+        3. 该片段在视频中精确的起止时间戳 (start_time 和 end_time，格式为 "分:秒" 或 "分分:秒秒")。时间戳必须极其精准，不要包含下一项操作。
+           - 重要提示：请尽量将分段边界（start_time 和 end_time）贴合上述物理活动时间轴中的“画面有操作/运动”与“画面静止/悬停”区间边界，不要跨越完全不相关的运动区。
+        4. 计算该动作在视频中的实际时长 (action_duration_seconds)。
+        5. 针对该片段写一段通俗易懂、口语化的解说配音台词草稿 (script_draft)。
+           - 重要限制：台词字数必须与动作的实际时长匹配！普通人说话速度大约为每秒 4.5 个汉字。
+           - 例如，若动作时长为 5 秒，则台词应在 20 到 25 字之间。
+           - 如果有重要信息需要多花时间讲解（台词字数超出），请让台词字数保持合适，并说明在动作结束后需要“定格画面/停留查看”。
+        6. 定格展示模式 (mode)，包含以下三种选项之一：
+           - "avatar" (头像占位模式)：适用于纯口播引入、总结或口头描述段。
+           - "typewriter" (打字机模式)：适用于纯理论概念、开发背景讲解等需要像打字机一样逐字显示文字以突出重点的非实操画面段。
+           - "freeze" (网页定格模式)：适用于演示网页实操、表单输入、菜单详情等需要观众阅读屏幕细节的实操场景。
+           - 避频原则：严禁在相邻分段频繁跳切人像与网页，人像通常仅在视频首尾使用。
+           - 原视频静止原则：若该片段在录屏中本身就是静止的，使用 freeze。
+
+        请严格以 JSON 数组格式返回结果，禁止输出任何其他 Markdown 标签或多余话语。JSON 数组每一项必须包含以下字段：
+        - visual_event_title: 章节简短标题 (3-6个汉字)
+        - visual_event_description: 画面动作说明
+        - start_time: 开始时间
+        - end_time: 结束时间
+        - action_duration_seconds: 动作持续秒数
+        - script_draft: 解说词草稿
+        - requires_freeze: 是否需要在动作结束后定格画面以留出讲解时间 (boolean)
+        - mode: 展示模式 ("avatar"、"freeze" 或 "typewriter")
+
+        示例输出格式：
+        [
+          {{
+            "visual_event_title": "福利介绍",
+            "visual_event_description": "展示Codex项目首页及ChatGPT免费福利",
+            "start_time": "0:00",
+            "end_time": "0:08",
+            "action_duration_seconds": 8,
+            "script_draft": "大家看这里，如果你正在维护开源项目，OpenAI 给你准备了一个超级大礼包！",
+            "requires_freeze": false,
+            "mode": "freeze"
+          }}
+        ]
+        """
+        
+        response1 = send_message_with_retry(
+            chat,
+            [video_file, prompt_pass1],
+            generation_config={"response_mime_type": "application/json"}
+        )
+        
+        # 解析第一阶段结果
+        draft_data = json.loads(response1.text.strip())
+        print(f"[Gemini Director] 第一阶段完成！成功拆解为 {len(draft_data)} 个事件分段。")
+        
+        # 4. 在本地为每个分段生成临时音频，测量精确的朗读时长
+        print("\n[Gemini Director] 正在并发生成临时配音以获取精确物理时长...")
+        from concurrent.futures import ThreadPoolExecutor
+        
+        voice = config.get("voice", "zh-CN-YunxiNeural")
+        rate = config.get("rate", "+0%")
+        pitch = config.get("pitch", "+0Hz")
+        vc_config = config.get("voice_cloning", {})
+        
+        durations_list = [None] * len(draft_data)
+        
+        def run_duration_test(idx, item):
+            draft_text = item.get("script_draft", "").strip()
+            temp_audio_file = f"temp_dur_audio_{idx}.mp3"
+            temp_srt_file = f"temp_dur_sub_{idx}.srt"
+            try:
+                generate_tts(draft_text, voice, rate, pitch, temp_audio_file, temp_srt_file, vc_config=vc_config)
+                actual_duration = get_audio_duration(temp_audio_file)
+                durations_list[idx] = {
+                    "visual_event_title": item.get("visual_event_title"),
+                    "visual_event_description": item.get("visual_event_description"),
+                    "script_draft": draft_text,
+                    "actual_duration_seconds": round(actual_duration, 2)
+                }
+                print(f"   - 分段 {idx+1}: 台词长度 {len(draft_text)} 字 -> 实际朗读时长: {actual_duration:.2f} 秒")
+            except Exception as e_dur:
+                print(f"   - [错误] 分段 {idx+1} 生成临时配音失败: {e_dur}")
+                durations_list[idx] = {
+                    "visual_event_title": item.get("visual_event_title"),
+                    "visual_event_description": item.get("visual_event_description"),
+                    "script_draft": draft_text,
+                    "actual_duration_seconds": 10.0  # 兜底秒数
+                }
+            finally:
+                # 立即清理临时测量文件
+                for f in (temp_audio_file, temp_srt_file):
+                    if os.path.exists(f):
+                        try:
+                            os.remove(f)
+                        except Exception:
+                            pass
+
+        with ThreadPoolExecutor(max_workers=5) as executor:
+            futures = [
+                executor.submit(run_duration_test, idx, item)
+                for idx, item in enumerate(draft_data)
+            ]
+            for fut in futures:
+                fut.result()
+                
+        # 5. [Pass 2] 将实际配音的时长与语速反馈给 Gemini 进行二次导演级精准剪辑与定格计算
+        print("\n[Gemini Director] [Pass 2] 正在反馈配音时长与实际语速，请求 Gemini 导演计算最佳定格时间并推荐项目名...")
+        prompt_pass2 = f"""
+        我们已经为上述各个片段的台词生成了实际的音频，测量得到了精确的音频时长与每个片段的实际语速：
+        {json.dumps(durations_list, ensure_ascii=False, indent=2)}
+
+        作为金牌导演，你的任务是：
+        1. 严谨地重新评估视频剪辑区间，并精确计算是否需要在每个片段的“动作结束后定格画面”来匹配音视频时长。
+        你必须保证：
+           - 确保当配音在朗读时，画面中展示的操作正是 `visual_event_description` 中描述的操作（例如：配音说“输入GitHub地址”，画面必须包含该输入动作，不能提前包含或错位进入下一项操作）。
+           - 如果实际配音时长 (actual_duration_seconds) 大于动作的时长：
+             - 请将 `end_time` 固定在原动作的结束点（绝不能为了迁就时间把下个动作拉扯进来导致错位）。
+             - 并计算需要的定格时长 `freeze_last_frame_seconds`，使得 `(end_time - start_time) + freeze_last_frame_seconds = actual_duration_seconds`。
+           - 如果配音时长小于或等于原动作的时长，则不需要定格（即 `freeze_last_frame_seconds` 为 0），直接微调 `end_time` 使得画面时长等于音频时长。
+           - 确定每个片段的最佳定格展示模式 `mode` (值为 "avatar"、"freeze" 或 "typewriter")：
+             - 首个引入分段（片头）和末尾总结分段（片尾），或无具体界面操作的口播描述段，可设为 "avatar"；
+             - 包含网页具体操作、表单填写或菜单详情的中间段，应设为 "freeze"；
+             - 纯概念介绍、没有画面实操演示的偏口播理论段，可以设为 "typewriter"；
+             - 避频原则：严禁在相邻分段之间高频跳切展示模式，保证视觉稳定性。
+           - 章节标题 `title`：从传入的 `visual_event_title` 中完全保留或微调为一个 3-6 汉字的精简章节名称，不能包含多余字符。
+           - 重要铁律：你必须在最终的 `narration` 字段中完全复制 `durations_list` 中该片段对应的 `script_draft` 配音文本，绝对不许修改、添加或删除任何文字（包括标点符号）。因为这些台词的物理时长是针对具体字词精确测量出来的，任何修改都会导致视频匹配错位。
+        2. 拟定项目名称：根据视频的内容以及台词主题，起一个简短且描述性的项目名称 `project_name`。要求 3-12 个汉字，不含空格或任何特殊字符（例如“OpenAI福利申请”、“网页注册步骤”）。
+        
+        你必须返回一个包含 `project_name` 和 `segments` 的 JSON 对象。
+        
+        示例输出格式：
+        {{
+          "project_name": "OpenAI福利申请",
+          "segments": [
+            {{
+              "start_time": "0:00",
+              "end_time": "0:08",
+              "freeze_last_frame_seconds": 3.5,
+              "mode": "avatar",
+              "title": "福利介绍",
+              "narration": "大家看这里，如果你正在维护开源项目，OpenAI 给你准备了一个超级大礼包！"
+            }}
+          ]
+        }}
+        """
+        
+        response2 = send_message_with_retry(
+            chat,
+            prompt_pass2,
+            generation_config={"response_mime_type": "application/json"}
+        )
+        
+        # 6. 解析最终结果并写入 script.txt
+        res_obj = json.loads(response2.text.strip())
+        project_name = res_obj.get("project_name", "自动剪辑项目").strip()
+        final_data = res_obj.get("segments", [])
+        
+        # 清理项目名中 Windows 文件夹非法字符
+        import re
+        project_name = re.sub(r'[\\/:*?"<>|]', '', project_name)
+        project_name = project_name.replace(" ", "_")
+        if not project_name:
+            project_name = "自动剪辑项目"
+            
+        with open(output_script_path, "w", encoding="utf-8") as f:
+            f.write(f"# name: {project_name}\n\n")
+            for item in final_data:
+                start = item.get("start_time", "0:00")
+                end = item.get("end_time", "0:00")
+                freeze = float(item.get("freeze_last_frame_seconds", 0.0))
+                mode = item.get("mode", "freeze").strip()
+                title = item.get("title", "").strip()
+                narration = item.get("narration", "").strip()
+                
+                if freeze > 0.0:
+                    f.write(f"[{start} - {end}, freeze={freeze:.2f}, mode={mode}, title=\"{title}\"]\n")
+                else:
+                    f.write(f"[{start} - {end}, mode={mode}, title=\"{title}\"]\n")
+                f.write(f"{narration}\n\n")
+                
+        print(f"[Gemini Director] 【双阶段音画闭环】大获成功！项目名: {project_name}，脚本已写入: {output_script_path}")
+        return True, project_name
+        
+    except Exception as e:
+        print(f"[Gemini Director] [错误] 双阶段视频理解过程出错: {e}")
+        return False, None
