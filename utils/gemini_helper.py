@@ -329,8 +329,20 @@ def generate_script_from_video(video_path, config, output_script_path="script.tx
            - 章节标题 `title`：从传入的 `visual_event_title` 中完全保留或微调为一个 3-6 汉字的精简章节名称，不能包含多余字符。
            - 重要铁律：你必须在最终的 `narration` 字段中完全复制 `durations_list` 中该片段对应的 `script_draft` 配音文本，绝对不许修改、添加或删除任何文字（包括标点符号）。因为这些台词的物理时长是针对具体字词精确测量出来的，任何修改都会导致视频匹配错位。
         2. 拟定项目名称：根据视频的内容以及台词主题，起一个简短且描述性的项目名称 `project_name`。要求 3-12 个汉字，不含空格或任何特殊字符（例如“OpenAI福利申请”、“网页注册步骤”）。
+        3. 自媒体封面设计专家 (V3.0 三版本输出模式)：
+           根据视频脚本和解说词的主题，设计出三套面向自媒体（如B站/抖音/小红书）的高转化率封面设计提示词（cover_prompts），分别包含 version_1, version_2, version_3 三个字段。
+           设计原则：
+             - 主题与风格：明确封面内容的主题与目标，指定整体视觉风格和氛围（如美漫风、复古风、科技感）。
+             - 背景描述：详细描述背景颜色、纹理、环境元素或技术图形。
+             - 排版结构：明确主标题、人物、副文案在版面中的分层布局和视觉关系。三个版本必须在排版上有所区别。
+             - 文案与细节：设计符合主题的标题、标签、行动号召（CTA），并指定其字体、颜色、修饰效果。
+             - 装饰与特效：描述用于点缀的贴纸、图标、图形等装饰元素，以及特殊的视觉效果。
+             - 人物整合：描述如何将人物元素自然地融入封面设计，人物在三个版本中的呈现方式可以不同（如居中大图、小图拼贴、被装饰元素围绕等）。
+           输出要求：
+             - 请将所有设计元素和文案整合在一段话中，不要使用表格或分点符号。
+             - 每个版本内容必须以“版本一：”、“版本二：”、“版本三：”开头。
         
-        你必须返回一个包含 `project_name` 和 `segments` 的 JSON 对象。
+        你必须返回一个包含 `project_name`、`segments` 和 `cover_prompts` 的 JSON 对象。
         
         示例输出格式：
         {{
@@ -344,7 +356,12 @@ def generate_script_from_video(video_path, config, output_script_path="script.tx
               "title": "福利介绍",
               "narration": "大家看这里，如果你正在维护开源项目，OpenAI 给你准备了一个超级大礼包！"
             }}
-          ]
+          ],
+          "cover_prompts": {{
+            "version_1": "版本一：标题与专业人物对焦型 创作一张关于Sora及AI视频的科技教育风自媒体封面，风格为...",
+            "version_2": "版本二：模块化、信息卡片型 创作一张...",
+            "version_3": "版本三：动态、美式漫画风格混合型 创作一张..."
+          }}
         }}
         """
         
@@ -358,6 +375,7 @@ def generate_script_from_video(video_path, config, output_script_path="script.tx
         res_obj = json.loads(response2.text.strip())
         project_name = res_obj.get("project_name", "自动剪辑项目").strip()
         final_data = res_obj.get("segments", [])
+        cover_prompts = res_obj.get("cover_prompts", {})
         
         # 清理项目名中 Windows 文件夹非法字符
         import re
@@ -383,8 +401,69 @@ def generate_script_from_video(video_path, config, output_script_path="script.tx
                 f.write(f"{narration}\n\n")
                 
         print(f"[Gemini Director] 【双阶段音画闭环】大获成功！项目名: {project_name}，脚本已写入: {output_script_path}")
-        return True, project_name
+        return True, project_name, cover_prompts
         
     except Exception as e:
         print(f"[Gemini Director] [错误] 双阶段视频理解过程出错: {e}")
-        return False, None
+        return False, None, None
+
+
+def generate_cover_prompts_from_script(script_content, config):
+    """
+    基于已有的剧本内容，调用 Gemini 大模型生成符合 V3.0 规范的 3 套封面提示词。
+    """
+    api_key = os.environ.get("GEMINI_API_KEY", "").strip()
+    if not api_key:
+        gemini_config = config.get("gemini", {})
+        api_key = gemini_config.get("api_key", "").strip()
+        
+    if not api_key:
+        print("[Gemini Cover] [错误] 未配置 GEMINI_API_KEY，无法生成封面提示词。")
+        return None
+        
+    genai.configure(api_key=api_key)
+    
+    prompt = f"""
+    你是一个拥有百万粉丝的自媒体科技博主和金牌视频剪辑专家。
+    请根据以下视频脚本和旁白词内容，设计出三套面向自媒体（如B站/抖音/小红书）的高转化率封面设计提示词。
+
+    【视频脚本与旁白内容】
+    {script_content}
+
+    【角色定位提示词 V3.0 - 三版本输出模式】
+    角色名称： 自媒体封面设计专家（Self-Media Cover Designer & Prompt Engineer）
+    核心任务： 你的任务是将提供的脚本和需求转化为三个不同设计方向、完整、连贯、结构化、可直接用于图像生成模型的中文提示词。生成的提示词必须涵盖从原图到封面的所有设计细节 and 文案元素，确保每个版本都有独特的视觉焦点和高转化潜力。
+
+    设计原则（需遵循）：
+    - 主题与风格： 明确封面内容的主题与目标，指定整体视觉风格和氛围（如美漫风、复古风、科技感）。
+    - 背景描述： 详细描述背景颜色、纹理、环境元素或技术图形。
+    - 排版结构： 明确主标题、人物、副文案在版面中的分层布局和视觉关系。三个版本必须在排版上有所区别。
+    - 文案与细节： 设计符合主题的标题、标签、行动号召（CTA），并指定其字体、颜色、修饰效果。
+    - 装饰与特效： 描述用于点缀的贴纸、图标、图形等装饰元素，以及特殊的视觉效果。
+    - 人物整合： 描述如何将人物元素自然地融入封面设计，人物在三个版本中的呈现方式可以不同（如居中大图、小图拼贴、被装饰元素围绕等）。
+
+    输出要求：
+    - 请将所有设计元素和文案整合在一段话中，不要使用表格或分点符号。
+    - 返回一个 JSON 对象，必须包含 `version_1`, `version_2`, `version_3` 三个字段。每个字段内容必须以“版本一：”、“版本二：”、“版本三：”开头。
+
+    示例输出格式：
+    {{
+      "version_1": "版本一：标题与专业人物对焦型 创作一张关于Sora及AI视频的科技教育风自媒体封面，风格为...",
+      "version_2": "版本二：模块化、信息卡片型 创作一张...",
+      "version_3": "版本三：动态、美式漫画风格混合型 创作一张..."
+    }}
+    """
+    
+    try:
+        model_name = config.get("gemini", {}).get("model", "gemini-flash-lite-latest")
+        model = genai.GenerativeModel(model_name=model_name)
+        response = model.generate_content(
+            prompt,
+            generation_config={"response_mime_type": "application/json"}
+        )
+        cover_prompts = json.loads(response.text.strip())
+        print("[Gemini Cover] 成功生成三版本封面提示词！")
+        return cover_prompts
+    except Exception as e:
+        print(f"[Gemini Cover] [错误] 生成封面提示词失败: {e}")
+        return None

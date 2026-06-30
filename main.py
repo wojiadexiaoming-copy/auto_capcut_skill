@@ -209,13 +209,14 @@ def main():
         project_name = extract_project_name(input_script, "")
         
     # 4.2. 运行大模型导演生成剧本 (如果剧本不存在)
+    cover_prompts = None
     if not input_script or not os.path.exists(input_script):
         print(f"\n[Main] 未检测到旁白脚本文件。")
         gemini_api = os.environ.get("GEMINI_API_KEY") or config.get("gemini", {}).get("api_key")
         if gemini_api:
             print("[Main] 检测到已配置 Gemini API Key，正在启动云端大模型【双阶段音画闭环】理解视频并定位台词...")
             temp_script_path = "temp_script.txt"
-            success, gen_project_name = generate_script_from_video(input_video, config, temp_script_path)
+            success, gen_project_name, cover_prompts = generate_script_from_video(input_video, config, temp_script_path)
             if success and gen_project_name:
                 project_name = args.project_name or gen_project_name
                 project_dir = os.path.join(drafts_root, project_name)
@@ -243,6 +244,32 @@ def main():
     os.makedirs(project_dir, exist_ok=True)
     if not input_script:
         input_script = f"{project_dir}/script.txt"
+
+    # 4.5. 检查并写入/补充封面提示词
+    prompts_path = os.path.join(project_dir, "cover_prompts.json")
+    cover_cfg = config.get("cover", {})
+    if cover_cfg.get("enabled", True):
+        import json
+        if cover_prompts:
+            try:
+                with open(prompts_path, "w", encoding="utf-8") as pf:
+                    json.dump(cover_prompts, pf, ensure_ascii=False, indent=2)
+                print(f"[Main] 成功保存封面提示词: {prompts_path}")
+            except Exception as e_pf:
+                print(f"[Main] [警告] 保存封面提示词失败: {e_pf}")
+        elif not os.path.exists(prompts_path) and os.path.exists(input_script):
+            print("\n[Main] 检测到未生成封面提示词，正在请求 Gemini 自动提炼封面提示词...")
+            try:
+                with open(input_script, "r", encoding="utf-8") as sf:
+                    script_content = sf.read()
+                from utils.gemini_helper import generate_cover_prompts_from_script
+                cover_prompts = generate_cover_prompts_from_script(script_content, config)
+                if cover_prompts:
+                    with open(prompts_path, "w", encoding="utf-8") as pf:
+                        json.dump(cover_prompts, pf, ensure_ascii=False, indent=2)
+                    print(f"[Main] 成功补全封面提示词: {prompts_path}")
+            except Exception as e_comp_pf:
+                print(f"[Main] [警告] 补全封面提示词失败: {e_comp_pf}")
         
     # 5. 定义项目专用文件生成路径 (统一归类，不污染根目录)
     voiceover_audio = f"{project_dir}/voiceover.mp3"
@@ -253,6 +280,18 @@ def main():
     temp_trimmed_video = f"{project_dir}/temp_trimmed_video.mp4"
     final_output = f"{project_dir}/{project_name}.mp4"
     
+    # 5.5. 异步启动封面生成线程 (完全并发生图，不耽误本地渲染拼接效率)
+    cover_thread = None
+    if cover_cfg.get("enabled", True):
+        import threading
+        from utils.cover_helper import generate_covers_async
+        cover_thread = threading.Thread(
+            target=generate_covers_async,
+            args=(project_dir, config),
+            name="CoverGeneratorThread"
+        )
+        cover_thread.start()
+        
     # 临时分段文件清理列表 (放入 project_dir 方便定位和清理)
     temp_segment_files = [temp_rendered_video, mixed_audio, temp_trimmed_video]
     typewriter_segs = []
@@ -464,6 +503,12 @@ def main():
             )
         except Exception as e_draft:
             print(f"[Main] [警告] 生成剪映草稿失败: {e_draft}")
+        
+        # 10.6. 等待封面生图线程结束
+        if cover_thread and cover_thread.is_alive():
+            print("\n[Main] 正在等待后台封面生图线程结束...")
+            cover_thread.join()
+            print("[Main] 封面生图线程已合并。")
     except Exception as e:
         print(f"[Main] 封装视频合并失败: {e}")
     finally:
