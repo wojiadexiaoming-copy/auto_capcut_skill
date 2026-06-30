@@ -194,6 +194,7 @@ def get_projects():
                 if os.path.exists(script_file) or os.path.exists(os.path.join(sub_dir, "draft_content.json")):
                     has_video = os.path.exists(video_file)
                     has_script = os.path.exists(script_file)
+                    has_cover_prompts = os.path.exists(os.path.join(sub_dir, "cover_prompts.json"))
                     
                     import time
                     mtime = os.path.getmtime(sub_dir)
@@ -204,10 +205,68 @@ def get_projects():
                         "folder": sub_dir.replace("\\", "/"),
                         "has_video": has_video,
                         "has_script": has_script,
+                        "has_cover_prompts": has_cover_prompts,
                         "time": time_str
                     })
     project_list.sort(key=lambda x: x["time"], reverse=True)
     return jsonify(project_list)
+
+@app.route("/api/cover_prompts", methods=["GET"])
+def get_cover_prompts():
+    project_name = request.args.get("project_name", "")
+    if not project_name:
+        return jsonify({"success": False, "message": "Missing project_name parameter"}), 400
+    
+    drafts_root = get_drafts_root()
+    prompts_path = os.path.join(drafts_root, project_name, "cover_prompts.json")
+    if not os.path.exists(prompts_path):
+        return jsonify({"success": False, "message": "该项目尚未生成封面提示词文件。"}), 404
+        
+    try:
+        with open(prompts_path, "r", encoding="utf-8") as f:
+            prompts = json.load(f)
+        return jsonify({"success": True, "cover_prompts": prompts})
+    except Exception as e:
+        return jsonify({"success": False, "message": str(e)}), 500
+
+@app.route("/api/save_cover_prompts", methods=["POST"])
+def save_cover_prompts_api():
+    data = request.json
+    project_name = data.get("project_name", "")
+    cover_prompts = data.get("cover_prompts", {})
+    if not project_name or not cover_prompts:
+        return jsonify({"success": False, "message": "Missing parameters"}), 400
+        
+    drafts_root = get_drafts_root()
+    prompts_path = os.path.join(drafts_root, project_name, "cover_prompts.json")
+    try:
+        os.makedirs(os.path.dirname(prompts_path), exist_ok=True)
+        with open(prompts_path, "w", encoding="utf-8") as f:
+            json.dump(cover_prompts, f, ensure_ascii=False, indent=2)
+        return jsonify({"success": True, "message": "封面提示词保存成功！"})
+    except Exception as e:
+        return jsonify({"success": False, "message": str(e)}), 500
+
+@app.route("/api/regenerate_covers", methods=["POST"])
+def regenerate_covers_api():
+    data = request.json
+    project_name = data.get("project_name", "")
+    if not project_name:
+        return jsonify({"success": False, "message": "Missing project_name parameter"}), 400
+        
+    drafts_root = get_drafts_root()
+    project_dir = os.path.join(drafts_root, project_name)
+    config_data = load_config()
+    
+    # 启动后台线程生图
+    from utils.cover_helper import generate_covers_async
+    t = threading.Thread(
+        target=generate_covers_async,
+        args=(project_dir, config_data),
+        name="CoverGeneratorThread"
+    )
+    t.start()
+    return jsonify({"success": True, "message": "封面生成任务已在后台启动！请查看终端控制台日志，或刷新目录查看新生成的封面文件。"})
 
 @app.route("/api/open_folder", methods=["POST"])
 def open_folder():

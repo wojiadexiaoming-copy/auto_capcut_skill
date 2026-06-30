@@ -413,6 +413,123 @@
         .tab-pane.active {
             display: block;
         }
+
+        /* 模态框 Overlay & Container */
+        .modal-overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(11, 15, 25, 0.85);
+            backdrop-filter: blur(8px);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            z-index: 1000;
+            animation: fadeIn 0.25s ease;
+        }
+
+        .modal-container {
+            background: rgba(17, 25, 40, 0.95);
+            backdrop-filter: blur(20px);
+            border: 1px solid var(--border-color);
+            border-radius: 16px;
+            width: 90%;
+            max-width: 800px;
+            max-height: 90vh;
+            display: flex;
+            flex-direction: column;
+            box-shadow: 0 20px 50px rgba(0, 0, 0, 0.4);
+            animation: slideUp 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+        }
+
+        .modal-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 20px 24px;
+            border-bottom: 1px solid var(--border-color);
+        }
+
+        .modal-header h3 {
+            font-size: 1.2rem;
+            font-weight: 600;
+            color: var(--text-main);
+        }
+
+        .modal-close-btn {
+            background: none;
+            border: none;
+            color: var(--text-muted);
+            font-size: 1.8rem;
+            cursor: pointer;
+            line-height: 1;
+            transition: color 0.2s ease;
+        }
+        .modal-close-btn:hover {
+            color: var(--text-main);
+        }
+
+        .modal-body {
+            padding: 24px;
+            overflow-y: auto;
+            flex: 1;
+        }
+
+        .cover-version-box {
+            margin-bottom: 20px;
+        }
+
+        .cover-version-box label {
+            display: block;
+            font-size: 0.88rem;
+            font-weight: 600;
+            color: #818cf8;
+            margin-bottom: 8px;
+        }
+
+        .cover-version-box textarea {
+            width: 100%;
+            background: rgba(0, 0, 0, 0.35);
+            border: 1px solid var(--border-color);
+            border-radius: 8px;
+            padding: 12px 16px;
+            color: var(--text-main);
+            font-family: var(--font-main);
+            font-size: 0.9rem;
+            line-height: 1.5;
+            resize: vertical;
+            transition: border-color 0.3s ease;
+        }
+        .cover-version-box textarea:focus {
+            outline: none;
+            border-color: var(--accent-color);
+        }
+
+        .modal-footer {
+            padding: 20px 24px;
+            border-top: 1px solid var(--border-color);
+            display: flex;
+            justify-content: flex-end;
+            gap: 12px;
+        }
+
+        @keyframes fadeIn {
+            from { opacity: 0; }
+            to { opacity: 1; }
+        }
+
+        @keyframes slideUp {
+            from { transform: translateY(20px); opacity: 0; }
+            to { transform: translateY(0); opacity: 1; }
+        }
+        
+        .tag-warning {
+            background-color: rgba(245, 158, 11, 0.15);
+            color: #fbbf24;
+            border: 1px solid rgba(245, 158, 11, 0.2);
+        }
     </style>
 </head>
 <body>
@@ -825,7 +942,13 @@
                         let tags = '';
                         if (project.has_video) tags += '<span class="tag tag-success">MP4成品已生成</span>';
                         if (project.has_script) tags += '<span class="tag tag-info">剧本已保存</span>';
+                        if (project.has_cover_prompts) tags += '<span class="tag tag-warning">封面已生成</span>';
                         
+                        let coverBtn = '';
+                        if (project.has_cover_prompts) {
+                            coverBtn = `<button class="btn" onclick="showCoverModal('${project.name}')" style="padding: 6px 12px; font-size: 0.8rem; flex: 1; background: linear-gradient(135deg, #6366f1 0%, #ec4899 100%);">🎨 封面管理</button>`;
+                        }
+
                         card.innerHTML = `
                             <div class="project-meta">
                                 <h4>${project.name}</h4>
@@ -834,6 +957,7 @@
                             </div>
                             <div class="project-actions">
                                 <button class="btn btn-secondary" onclick="openProjectFolder('${project.folder}')" style="padding: 6px 12px; font-size: 0.8rem; flex: 1;">📂 打开目录</button>
+                                ${coverBtn}
                             </div>
                         `;
                         listContainer.appendChild(card);
@@ -855,6 +979,148 @@
             })
             .catch(err => alert("打开文件夹失败: " + err));
         }
+
+        let activeProjectForCover = "";
+
+        function showCoverModal(projectName) {
+            activeProjectForCover = projectName;
+            document.getElementById('coverStatusMessage').innerText = "";
+            
+            fetch(`/api/cover_prompts?project_name=${encodeURIComponent(projectName)}`)
+                .then(res => res.json())
+                .then(data => {
+                    if (data.success) {
+                        const prompts = data.cover_prompts;
+                        document.getElementById('coverPromptV1').value = prompts.version_1 || "";
+                        document.getElementById('coverPromptV2').value = prompts.version_2 || "";
+                        document.getElementById('coverPromptV3').value = prompts.version_3 || "";
+                        document.getElementById('coverModal').style.display = 'flex';
+                    } else {
+                        alert(data.message || "读取提示词失败！");
+                    }
+                })
+                .catch(err => alert("读取封面提示词出错: " + err));
+        }
+
+        function closeCoverModal() {
+            document.getElementById('coverModal').style.display = 'none';
+        }
+
+        function saveCoverPrompts() {
+            if (!activeProjectForCover) return;
+            
+            const v1 = document.getElementById('coverPromptV1').value;
+            const v2 = document.getElementById('coverPromptV2').value;
+            const v3 = document.getElementById('coverPromptV3').value;
+            
+            const statusBox = document.getElementById('coverStatusMessage');
+            statusBox.style.color = "var(--text-muted)";
+            statusBox.innerText = "正在保存...";
+            
+            fetch('/api/save_cover_prompts', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    project_name: activeProjectForCover,
+                    cover_prompts: {
+                        version_1: v1,
+                        version_2: v2,
+                        version_3: v3
+                    }
+                })
+            })
+            .then(res => res.json())
+            .then(data => {
+                if (data.success) {
+                    statusBox.style.color = "var(--success-color)";
+                    statusBox.innerText = "💾 保存成功！";
+                    setTimeout(() => { statusBox.innerText = ""; }, 2000);
+                } else {
+                    alert("保存失败: " + data.message);
+                }
+            })
+            .catch(err => alert("保存出错: " + err));
+        }
+
+        function regenerateCovers() {
+            if (!activeProjectForCover) return;
+            
+            const statusBox = document.getElementById('coverStatusMessage');
+            statusBox.style.color = "#fbbf24";
+            statusBox.innerText = "正在向后台发送生图请求...";
+            
+            const v1 = document.getElementById('coverPromptV1').value;
+            const v2 = document.getElementById('coverPromptV2').value;
+            const v3 = document.getElementById('coverPromptV3').value;
+            
+            fetch('/api/save_cover_prompts', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    project_name: activeProjectForCover,
+                    cover_prompts: {
+                        version_1: v1,
+                        version_2: v2,
+                        version_3: v3
+                    }
+                })
+            })
+            .then(res => res.json())
+            .then(saveRes => {
+                if (saveRes.success) {
+                    fetch('/api/regenerate_covers', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ project_name: activeProjectForCover })
+                    })
+                    .then(res => res.json())
+                    .then(runRes => {
+                        if (runRes.success) {
+                            statusBox.style.color = "var(--success-color)";
+                            statusBox.innerText = "🎨 后台生图任务已启动！请查看终端或稍后刷新目录查看图片。";
+                        } else {
+                            alert("启动生图失败: " + runRes.message);
+                        }
+                    });
+                } else {
+                    alert("保存修改失败，生图终止！");
+                }
+            })
+            .catch(err => alert("生图任务触发失败: " + err));
+        }
     </script>
+
+    <!-- 封面提示词与生图管理模态框 -->
+    <div id="coverModal" class="modal-overlay" style="display: none;">
+        <div class="modal-container">
+            <div class="modal-header">
+                <h3>🎨 自媒体封面设计方案 (V3.0三版本模式)</h3>
+                <button class="modal-close-btn" onclick="closeCoverModal()">&times;</button>
+            </div>
+            <div class="modal-body">
+                <p style="color: var(--text-muted); font-size: 0.88rem; margin-bottom: 16px;">
+                    大模型已根据剧本生成以下 3 个版本的封面提示词，您可以在此直接编辑修改，并点击下方按钮一键重新发起生图请求：
+                </p>
+                <div class="cover-version-box">
+                    <label>版本一：标题与专业人物对焦型</label>
+                    <textarea id="coverPromptV1" rows="4"></textarea>
+                </div>
+                <div class="cover-version-box">
+                    <label>版本二：模块化、信息卡片型</label>
+                    <textarea id="coverPromptV2" rows="4"></textarea>
+                </div>
+                <div class="cover-version-box">
+                    <label>版本三：动态、美式漫画风格混合型</label>
+                    <textarea id="coverPromptV3" rows="4"></textarea>
+                </div>
+                <div id="coverStatusMessage" style="color: var(--success-color); font-size: 0.85rem; margin-top: 10px; min-height: 20px;"></div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-secondary" onclick="closeCoverModal()">关闭</button>
+                <button class="btn" onclick="saveCoverPrompts()" style="background: var(--success-color);">💾 保存修改</button>
+                <button class="btn btn-primary" onclick="regenerateCovers()" style="background: linear-gradient(135deg, #6366f1 0%, #ec4899 100%);">🎨 一键开始生图 (并发/降级)</button>
+            </div>
+        </div>
+    </div>
 </body>
 </html>
