@@ -97,17 +97,40 @@ def create_jianying_project(segments, video_path, srt_path, bgm_path, bgm_volume
 
     os.makedirs(drafts_root, exist_ok=True)
     
-    # 2. 准备草稿文件夹，删除已有的同名草稿防止冲突
+    # 2. 准备草稿文件夹，通过临时重命名避开 pyJianYingDraft 的直接删除，并保留已有素材与成品文件
     project_dir = os.path.join(drafts_root, project_name)
+    temp_backup_dir = project_dir + "_temp_backup"
+    
     if os.path.exists(project_dir):
+        if os.path.exists(temp_backup_dir):
+            try:
+                shutil.rmtree(temp_backup_dir)
+            except Exception as e_rm:
+                print(f"[Jianying Draft] 无法清理旧的临时备份文件夹: {e_rm}")
         try:
-            shutil.rmtree(project_dir)
-        except Exception as e:
-            print(f"[Jianying Draft] 无法删除已存在的草稿文件夹: {e}")
+            os.rename(project_dir, temp_backup_dir)
+        except Exception as e_rename:
+            print(f"[Jianying Draft] 无法重命名备份项目文件夹: {e_rename}")
             
-    # 3. 初始化 DraftFolder 并创建草稿
+    # 3. 初始化 DraftFolder 并创建草稿 (设置 allow_replace=True 清理可能存在的残留文件夹)
     folder = draft.DraftFolder(drafts_root)
-    script = folder.create_draft(project_name, width=1920, height=1080)
+    script = folder.create_draft(project_name, width=1920, height=1080, allow_replace=True)
+    
+    # 3.2. 如果有备份，将旧文件移动回来，与新建的草稿文件进行无缝合并
+    if os.path.exists(temp_backup_dir):
+        print("[Jianying Draft] 正在还原并合并之前的成品视频与素材文件...")
+        try:
+            for item in os.listdir(temp_backup_dir):
+                # 排除由 create_draft 新生成的草稿配置文件，防止覆盖新草稿
+                if item in ["draft_content.json", "draft_meta_info.json", "assets", "voiceovers"]:
+                    continue
+                src_path = os.path.join(temp_backup_dir, item)
+                dst_path = os.path.join(project_dir, item)
+                shutil.move(src_path, dst_path)
+            shutil.rmtree(temp_backup_dir)
+            print("[Jianying Draft] 还原与合并完成。")
+        except Exception as e_restore:
+            print(f"[Jianying Draft] [警告] 还原合并旧文件失败: {e_restore}")
     
     # 3.5. 拷贝视频和 BGM 素材到 assets 子目录下，实现 100% 自包含并符合剪映工程规范
     print("[Jianying Draft] 正在复制视频素材到草稿 assets 文件夹...")
@@ -194,11 +217,10 @@ def create_jianying_project(segments, video_path, srt_path, bgm_path, bgm_volume
         start = seg.get("start", 0.0)
         end = seg.get("end", 0.0)
         
-        # 对应的音频路径：优先在项目的归类目录下寻找（因为 main.py 进行了归类），找不到再在根目录寻找
-        local_project_dir = os.path.join("projects", project_name)
-        temp_audio_file = os.path.join(local_project_dir, f"temp_audio_{idx}.mp3")
+        # 对应的音频路径：由于 main.py 已将输出目录统一到草稿目录下，音频文件直接位于 project_dir 内
+        temp_audio_file = os.path.join(project_dir, f"temp_audio_{idx}.mp3")
         if not os.path.exists(temp_audio_file):
-            fallback_voiceover = os.path.join(local_project_dir, "voiceover.mp3")
+            fallback_voiceover = os.path.join(project_dir, "voiceover.mp3")
             if os.path.exists(fallback_voiceover):
                 temp_audio_file = fallback_voiceover
             else:
@@ -477,21 +499,6 @@ def create_jianying_project(segments, video_path, srt_path, bgm_path, bgm_volume
     
     # 8. 执行跨设备绝对路径映射替换
     replace_paths_in_draft(project_dir, config)
-    
-    # 8.5. 自动同步复制一整套工程草稿至项目归类目录下 (projects/[project_name]/[project_name])
-    project_archive_dir = os.path.join("projects", project_name, project_name)
-    if os.path.abspath(project_dir) != os.path.abspath(project_archive_dir):
-        print(f"[Jianying Draft] 正在复制剪映草稿工程到项目归类目录: {project_archive_dir} ...")
-        if os.path.exists(project_archive_dir):
-            try:
-                shutil.rmtree(project_archive_dir)
-            except Exception as e_rm:
-                print(f"[Jianying Draft] [警告] 清理旧的项目归档草稿目录失败: {e_rm}")
-        try:
-            shutil.copytree(project_dir, project_archive_dir)
-            print(f"[Jianying Draft] 成功将完整的草稿文件夹归档至项目目录: {project_archive_dir}")
-        except Exception as e_cp:
-            print(f"[Jianying Draft] [警告] 备份草稿文件夹至项目目录失败: {e_cp}")
             
     print("="*60)
     print("[Jianying Draft] 成功生成剪映专业版工程草稿！")

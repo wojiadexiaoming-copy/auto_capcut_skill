@@ -180,6 +180,21 @@ def main():
             config["avatar"] = {}
         config["avatar"]["path"] = args.avatar
 
+    # 2.5 确定剪映草稿存放根目录
+    drafts_root = None
+    if config:
+        jy_config = config.get("jianying", {})
+        drafts_root = jy_config.get("drafts_root")
+        if drafts_root:
+            drafts_root = os.path.abspath(drafts_root)
+            
+    if not drafts_root:
+        from utils.jianying_helper import get_jianying_drafts_dir
+        drafts_root = get_jianying_drafts_dir()
+        
+    if not drafts_root:
+        drafts_root = os.path.abspath("jianying_drafts")
+
     # 3. 确定剧本脚本路径
     input_script = args.script
     if not input_script:
@@ -203,7 +218,7 @@ def main():
             success, gen_project_name = generate_script_from_video(input_video, config, temp_script_path)
             if success and gen_project_name:
                 project_name = args.project_name or gen_project_name
-                project_dir = f"projects/{project_name}"
+                project_dir = os.path.join(drafts_root, project_name)
                 os.makedirs(project_dir, exist_ok=True)
                 input_script = f"{project_dir}/script.txt"
                 if os.path.exists(input_script):
@@ -224,7 +239,7 @@ def main():
         project_name = f"{video_base}_自动剪辑"
         
     # 4.4. 确定最终的归类目录并定位脚本
-    project_dir = f"projects/{project_name}"
+    project_dir = os.path.join(drafts_root, project_name)
     os.makedirs(project_dir, exist_ok=True)
     if not input_script:
         input_script = f"{project_dir}/script.txt"

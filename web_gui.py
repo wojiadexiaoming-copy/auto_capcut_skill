@@ -26,6 +26,17 @@ def save_config(config_data):
     with open(config_path, "w", encoding="utf-8") as f:
         yaml.safe_dump(config_data, f, allow_unicode=True, default_flow_style=False)
 
+def get_drafts_root():
+    config_data = load_config()
+    drafts_root = config_data.get("jianying", {}).get("drafts_root")
+    if drafts_root:
+        return os.path.abspath(drafts_root)
+    from utils.jianying_helper import get_jianying_drafts_dir
+    sys_drafts = get_jianying_drafts_dir()
+    if sys_drafts:
+        return sys_drafts
+    return os.path.abspath("jianying_drafts")
+
 def run_subprocess_pipeline(cmd):
     global process_running, log_buffer
     process_running = True
@@ -145,7 +156,8 @@ def run_pipeline():
     # 如果是“仅执行拼接”模式，代表剧本已存在，我们需要确保不触发大模型导演。
     if mode == "compile":
         if project_name:
-            script_path = f"projects/{project_name}/script.txt"
+            drafts_root = get_drafts_root()
+            script_path = os.path.join(drafts_root, project_name, "script.txt")
         else:
             script_path = "script.txt"
             
@@ -170,7 +182,7 @@ def get_logs():
 
 @app.route("/api/projects", methods=["GET"])
 def get_projects():
-    projects_dir = "projects"
+    projects_dir = get_drafts_root()
     project_list = []
     if os.path.exists(projects_dir) and os.path.isdir(projects_dir):
         for name in os.listdir(projects_dir):
@@ -178,20 +190,22 @@ def get_projects():
             if os.path.isdir(sub_dir):
                 video_file = os.path.join(sub_dir, f"{name}.mp4")
                 script_file = os.path.join(sub_dir, "script.txt")
-                has_video = os.path.exists(video_file)
-                has_script = os.path.exists(script_file)
-                
-                import time
-                mtime = os.path.getmtime(sub_dir)
-                time_str = time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(mtime))
-                
-                project_list.append({
-                    "name": name,
-                    "folder": sub_dir.replace("\\", "/"),
-                    "has_video": has_video,
-                    "has_script": has_script,
-                    "time": time_str
-                })
+                # 只有包含这几个特征（如包含 draft_content.json 或 script.txt）的文件夹才被识别为剪辑工程，避免误判
+                if os.path.exists(script_file) or os.path.exists(os.path.join(sub_dir, "draft_content.json")):
+                    has_video = os.path.exists(video_file)
+                    has_script = os.path.exists(script_file)
+                    
+                    import time
+                    mtime = os.path.getmtime(sub_dir)
+                    time_str = time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(mtime))
+                    
+                    project_list.append({
+                        "name": name,
+                        "folder": sub_dir.replace("\\", "/"),
+                        "has_video": has_video,
+                        "has_script": has_script,
+                        "time": time_str
+                    })
     project_list.sort(key=lambda x: x["time"], reverse=True)
     return jsonify(project_list)
 
