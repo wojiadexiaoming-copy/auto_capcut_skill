@@ -194,14 +194,23 @@ def create_jianying_project(segments, video_path, srt_path, bgm_path, bgm_volume
         start = seg.get("start", 0.0)
         end = seg.get("end", 0.0)
         
-        # 对应的音频路径：优先找分段音频，找不到找全局音频 (整片模式下)
-        temp_audio_file = f"temp_audio_{idx}.mp3"
+        # 对应的音频路径：优先在项目的归类目录下寻找（因为 main.py 进行了归类），找不到再在根目录寻找
+        local_project_dir = os.path.join("projects", project_name)
+        temp_audio_file = os.path.join(local_project_dir, f"temp_audio_{idx}.mp3")
         if not os.path.exists(temp_audio_file):
-            if os.path.exists("voiceover.mp3"):
-                temp_audio_file = "voiceover.mp3"
+            fallback_voiceover = os.path.join(local_project_dir, "voiceover.mp3")
+            if os.path.exists(fallback_voiceover):
+                temp_audio_file = fallback_voiceover
             else:
-                print(f"[Jianying Draft] [警告] 找不到对应的音频文件，跳过分段 {idx}")
-                continue
+                # 兜底原逻辑，检查当前工作目录
+                cwd_temp_audio = f"temp_audio_{idx}.mp3"
+                if os.path.exists(cwd_temp_audio):
+                    temp_audio_file = cwd_temp_audio
+                elif os.path.exists("voiceover.mp3"):
+                    temp_audio_file = "voiceover.mp3"
+                else:
+                    print(f"[Jianying Draft] [警告] 找不到对应的音频文件，跳过分段 {idx}")
+                    continue
             
         # 复制到草稿专用的 voiceovers 目录下
         permanent_audio_path = os.path.join(voiceover_save_dir, f"segment_{idx}.mp3")
@@ -469,6 +478,21 @@ def create_jianying_project(segments, video_path, srt_path, bgm_path, bgm_volume
     # 8. 执行跨设备绝对路径映射替换
     replace_paths_in_draft(project_dir, config)
     
+    # 8.5. 自动同步复制一整套工程草稿至项目归类目录下 (projects/[project_name]/[project_name])
+    project_archive_dir = os.path.join("projects", project_name, project_name)
+    if os.path.abspath(project_dir) != os.path.abspath(project_archive_dir):
+        print(f"[Jianying Draft] 正在复制剪映草稿工程到项目归类目录: {project_archive_dir} ...")
+        if os.path.exists(project_archive_dir):
+            try:
+                shutil.rmtree(project_archive_dir)
+            except Exception as e_rm:
+                print(f"[Jianying Draft] [警告] 清理旧的项目归档草稿目录失败: {e_rm}")
+        try:
+            shutil.copytree(project_dir, project_archive_dir)
+            print(f"[Jianying Draft] 成功将完整的草稿文件夹归档至项目目录: {project_archive_dir}")
+        except Exception as e_cp:
+            print(f"[Jianying Draft] [警告] 备份草稿文件夹至项目目录失败: {e_cp}")
+            
     print("="*60)
     print("[Jianying Draft] 成功生成剪映专业版工程草稿！")
     print(f"[Jianying Draft] 草稿路径: {project_dir}")
