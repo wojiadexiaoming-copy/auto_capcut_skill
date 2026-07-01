@@ -195,6 +195,7 @@ def get_projects():
                     has_video = os.path.exists(video_file)
                     has_script = os.path.exists(script_file)
                     has_cover_prompts = os.path.exists(os.path.join(sub_dir, "cover_prompts.json"))
+                    has_social_prompts = os.path.exists(os.path.join(sub_dir, "social_media_prompts.json"))
                     
                     import time
                     mtime = os.path.getmtime(sub_dir)
@@ -206,6 +207,7 @@ def get_projects():
                         "has_video": has_video,
                         "has_script": has_script,
                         "has_cover_prompts": has_cover_prompts,
+                        "has_social_prompts": has_social_prompts,
                         "time": time_str
                     })
     project_list.sort(key=lambda x: x["time"], reverse=True)
@@ -244,6 +246,42 @@ def save_cover_prompts_api():
         with open(prompts_path, "w", encoding="utf-8") as f:
             json.dump(cover_prompts, f, ensure_ascii=False, indent=2)
         return jsonify({"success": True, "message": "封面提示词保存成功！"})
+    except Exception as e:
+        return jsonify({"success": False, "message": str(e)}), 500
+
+@app.route("/api/social_prompts", methods=["GET"])
+def get_social_prompts():
+    project_name = request.args.get("project_name", "")
+    if not project_name:
+        return jsonify({"success": False, "message": "Missing project_name parameter"}), 400
+    
+    drafts_root = get_drafts_root()
+    social_path = os.path.join(drafts_root, project_name, "social_media_prompts.json")
+    if not os.path.exists(social_path):
+        return jsonify({"success": False, "message": "该项目尚未生成社交发布建议文案。"}), 404
+        
+    try:
+        with open(social_path, "r", encoding="utf-8") as f:
+            prompts = json.load(f)
+        return jsonify({"success": True, "social_prompts": prompts})
+    except Exception as e:
+        return jsonify({"success": False, "message": str(e)}), 500
+
+@app.route("/api/save_social_prompts", methods=["POST"])
+def save_social_prompts_api():
+    data = request.json
+    project_name = data.get("project_name", "")
+    social_prompts = data.get("social_prompts", {})
+    if not project_name or not social_prompts:
+        return jsonify({"success": False, "message": "Missing parameters"}), 400
+        
+    drafts_root = get_drafts_root()
+    social_path = os.path.join(drafts_root, project_name, "social_media_prompts.json")
+    try:
+        os.makedirs(os.path.dirname(social_path), exist_ok=True)
+        with open(social_path, "w", encoding="utf-8") as f:
+            json.dump(social_prompts, f, ensure_ascii=False, indent=2)
+        return jsonify({"success": True, "message": "社交文案建议保存成功！"})
     except Exception as e:
         return jsonify({"success": False, "message": str(e)}), 500
 

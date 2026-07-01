@@ -210,13 +210,14 @@ def main():
         
     # 4.2. 运行大模型导演生成剧本 (如果剧本不存在)
     cover_prompts = None
+    social_media_prompts = None
     if not input_script or not os.path.exists(input_script):
         print(f"\n[Main] 未检测到旁白脚本文件。")
         gemini_api = os.environ.get("GEMINI_API_KEY") or config.get("gemini", {}).get("api_key")
         if gemini_api:
             print("[Main] 检测到已配置 Gemini API Key，正在启动云端大模型【双阶段音画闭环】理解视频并定位台词...")
             temp_script_path = "temp_script.txt"
-            success, gen_project_name, cover_prompts = generate_script_from_video(input_video, config, temp_script_path)
+            success, gen_project_name, cover_prompts, social_media_prompts = generate_script_from_video(input_video, config, temp_script_path)
             if success and gen_project_name:
                 project_name = args.project_name or gen_project_name
                 project_dir = os.path.join(drafts_root, project_name)
@@ -245,31 +246,50 @@ def main():
     if not input_script:
         input_script = f"{project_dir}/script.txt"
 
-    # 4.5. 检查并写入/补充封面提示词
+    # 4.5. 检查并写入/补充封面提示词与社交发布建议
     prompts_path = os.path.join(project_dir, "cover_prompts.json")
+    social_path = os.path.join(project_dir, "social_media_prompts.json")
     cover_cfg = config.get("cover", {})
-    if cover_cfg.get("enabled", True):
-        import json
-        if cover_prompts:
-            try:
-                with open(prompts_path, "w", encoding="utf-8") as pf:
-                    json.dump(cover_prompts, pf, ensure_ascii=False, indent=2)
-                print(f"[Main] 成功保存封面提示词: {prompts_path}")
-            except Exception as e_pf:
-                print(f"[Main] [警告] 保存封面提示词失败: {e_pf}")
-        elif not os.path.exists(prompts_path) and os.path.exists(input_script):
-            print("\n[Main] 检测到未生成封面提示词，正在请求 Gemini 自动提炼封面提示词...")
+    
+    import json
+    # 保存已生成的封面与文案建议
+    if cover_prompts:
+        try:
+            with open(prompts_path, "w", encoding="utf-8") as pf:
+                json.dump(cover_prompts, pf, ensure_ascii=False, indent=2)
+            print(f"[Main] 成功保存封面提示词: {prompts_path}")
+        except Exception as e_pf:
+            print(f"[Main] [警告] 保存封面提示词失败: {e_pf}")
+            
+    if social_media_prompts:
+        try:
+            with open(social_path, "w", encoding="utf-8") as sf:
+                json.dump(social_media_prompts, sf, ensure_ascii=False, indent=2)
+            print(f"[Main] 成功保存社交发布建议: {social_path}")
+        except Exception as e_sf:
+            print(f"[Main] [警告] 保存社交发布建议失败: {e_sf}")
+
+    # 编译模式下的补充提取逻辑
+    if not os.path.exists(prompts_path) or not os.path.exists(social_path):
+        if os.path.exists(input_script):
+            print("\n[Main] 检测到未完全生成封面或社交文案建议，正在请求 Gemini 自动提炼元数据...")
             try:
                 with open(input_script, "r", encoding="utf-8") as sf:
                     script_content = sf.read()
-                from utils.gemini_helper import generate_cover_prompts_from_script
-                cover_prompts = generate_cover_prompts_from_script(script_content, config)
-                if cover_prompts:
+                from utils.gemini_helper import generate_metadata_from_script
+                comp_covers, comp_socials = generate_metadata_from_script(script_content, config)
+                
+                if comp_covers and not os.path.exists(prompts_path):
                     with open(prompts_path, "w", encoding="utf-8") as pf:
-                        json.dump(cover_prompts, pf, ensure_ascii=False, indent=2)
+                        json.dump(comp_covers, pf, ensure_ascii=False, indent=2)
                     print(f"[Main] 成功补全封面提示词: {prompts_path}")
-            except Exception as e_comp_pf:
-                print(f"[Main] [警告] 补全封面提示词失败: {e_comp_pf}")
+                    
+                if comp_socials and not os.path.exists(social_path):
+                    with open(social_path, "w", encoding="utf-8") as sf:
+                        json.dump(comp_socials, sf, ensure_ascii=False, indent=2)
+                    print(f"[Main] 成功补全社交发布建议: {social_path}")
+            except Exception as e_comp_meta:
+                print(f"[Main] [警告] 补全元数据失败: {e_comp_meta}")
         
     # 5. 定义项目专用文件生成路径 (统一归类，不污染根目录)
     voiceover_audio = f"{project_dir}/voiceover.mp3"

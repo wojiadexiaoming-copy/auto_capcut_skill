@@ -361,8 +361,27 @@ def generate_script_from_video(video_path, config, output_script_path="script.tx
             "version_1": "版本一：标题与专业人物对焦型 创作一张关于Sora及AI视频的科技教育风自媒体封面，风格为...",
             "version_2": "版本二：模块化、信息卡片型 创作一张...",
             "version_3": "版本三：动态、美式漫画风格混合型 创作一张..."
+          }},
+          "social_media_prompts": {{
+            "version_1": {{
+              "title": "🔥【保姆级教程】大学生必看！IDU邮箱注册+密码重置+邮件转发，一学就会！",
+              "content": "大家看过来！今天手把手教大家如何注册IDU邮箱，解决微软账号登录报错、重置密码和邮件转发的所有问题... 赶紧收藏学起来！✨",
+              "topics": ["大学生活", "邮箱配置", "保姆级教程"]
+            }},
+            "version_2": {{
+              "title": "😱 邮箱总是登不上？微软账号登录报错？这个视频帮你解决所有难题！",
+              "content": "你是不是也遇到了IDU学校邮箱登不上的情况？别急！3分钟带你排查所有报错，轻松搞定微软账号关联... 转发给你身边需要的小伙伴吧！👇",
+              "topics": ["效率提升", "技术分享", "干货"]
+            }},
+            "version_3": {{
+              "title": "✅ 告别繁琐！10分钟搞定IDU邮箱全套配置，效率提升N倍！",
+              "content": "还在为邮箱配置头疼吗？超清晰视频演示，带你一步到位完成注册、改密和邮件转发自动规则设置，真的太香了！🔥",
+              "topics": ["学生党", "工具推荐", "技能提升"]
+            }}
           }}
         }}
+        
+        另外，你的返回JSON中必须同时包含 `cover_prompts` 和以上的 `social_media_prompts` 两个字典。
         """
         
         response2 = send_message_with_retry(
@@ -376,6 +395,7 @@ def generate_script_from_video(video_path, config, output_script_path="script.tx
         project_name = res_obj.get("project_name", "自动剪辑项目").strip()
         final_data = res_obj.get("segments", [])
         cover_prompts = res_obj.get("cover_prompts", {})
+        social_media_prompts = res_obj.get("social_media_prompts", {})
         
         # 清理项目名中 Windows 文件夹非法字符
         import re
@@ -401,11 +421,11 @@ def generate_script_from_video(video_path, config, output_script_path="script.tx
                 f.write(f"{narration}\n\n")
                 
         print(f"[Gemini Director] 【双阶段音画闭环】大获成功！项目名: {project_name}，脚本已写入: {output_script_path}")
-        return True, project_name, cover_prompts
+        return True, project_name, cover_prompts, social_media_prompts
         
     except Exception as e:
         print(f"[Gemini Director] [错误] 双阶段视频理解过程出错: {e}")
-        return False, None, None
+        return False, None, None, None
 
 
 def generate_cover_prompts_from_script(script_content, config):
@@ -467,3 +487,88 @@ def generate_cover_prompts_from_script(script_content, config):
     except Exception as e:
         print(f"[Gemini Cover] [错误] 生成封面提示词失败: {e}")
         return None
+
+
+def generate_metadata_from_script(script_content, config):
+    """
+    基于已有的剧本内容，调用 Gemini 大模型生成符合 V3.0 规范的 3 套封面提示词，
+    以及 3 套自媒体社交平台发布文案建议（含标题、正文、话题标签）。
+    """
+    api_key = os.environ.get("GEMINI_API_KEY", "").strip()
+    if not api_key:
+        gemini_config = config.get("gemini", {})
+        api_key = gemini_config.get("api_key", "").strip()
+        
+    if not api_key:
+        print("[Gemini Metadata] [错误] 未配置 GEMINI_API_KEY，无法生成封面提示词与社交发布建议。")
+        return None, None
+        
+    genai.configure(api_key=api_key)
+    
+    prompt = f"""
+    你是一个拥有百万粉丝的自媒体科技博主和金牌视频剪辑专家。
+    请根据以下视频脚本和旁白词内容，设计出：
+    1. 三套面向自媒体（如B站/小红书/抖音）的高转化率封面设计提示词（cover_prompts）。
+    2. 三套适合发布在社交平台（如小红书、抖音、B站、微信视频号）上的引流标题、正文文案和话题标签（social_media_prompts）。
+
+    【视频脚本与旁白内容】
+    {script_content}
+
+    【封面提示词设计原则（需遵循）：】
+    - 主题与风格：明确封面内容的主题与目标，指定整体视觉风格和氛围（如美漫风、复古风、科技感）。
+    - 背景描述：详细描述背景颜色、纹理、环境元素或技术图形。
+    - 排版结构：明确主标题、人物、副文案在版面中的分层布局和视觉关系。三个版本必须在排版上有所区别。
+    - 文案与细节：设计符合主题的标题、标签、行动号召（CTA），并指定其字体、颜色、修饰效果。
+    - 装饰与特效：描述用于点缀的贴纸、图标、图形等装饰元素，以及特殊的视觉效果。
+    - 人物整合：描述如何将人物元素自然地融入封面设计，人物在三个版本中的呈现方式可以不同（如居中大图、小图拼贴、被装饰元素围绕等）。
+    - 每个版本内容必须以“版本一：”、“版本二：”、“版本三：”开头，并整合成一段话，不要使用表格或分点符号。
+
+    【自媒体发布文案建议设计原则（需遵循）：】
+    - 每一个版本必须包含：
+      * title: 吸引人的视频发布标题，带有表情符号（如：“🔥【保姆级教程】大学生必看！IDU邮箱注册+密码重置+邮件转发，一学就会！”）
+      * content: 适合贴在发布正文里的内容说明。使用小红书/自媒体排版风格，带表情和适当的分段/Markdown加粗，解释视频核心价值，吸引用户看完。
+      * topics: 话题/标签列表（如：["大学生活", "邮箱配置", "保姆级教程"]）
+
+    返回一个 JSON 对象，必须包含 `cover_prompts` 和 `social_media_prompts` 两个字段。
+    示例输出格式：
+    {{
+      "cover_prompts": {{
+        "version_1": "版本一：标题与专业人物对焦型 创作一张关于Sora及AI视频的科技教育风自媒体封面，风格为...",
+        "version_2": "版本二：模块化、信息卡片型 创作一张...",
+        "version_3": "版本三：动态、美式漫画风格混合型 创作一张..."
+      }},
+      "social_media_prompts": {{
+        "version_1": {{
+          "title": "🔥【保姆级教程】大学生必看！IDU邮箱注册+密码重置+邮件转发，一学就会！",
+          "content": "大家看过来！今天手把手教大家如何注册IDU邮箱，解决微软账号登录报错、重置密码和邮件转发的所有问题... 赶紧收藏学起来！✨",
+          "topics": ["大学生活", "邮箱配置", "保姆级教程"]
+        }},
+        "version_2": {{
+          "title": "😱 邮箱总是登不上？微软账号登录报错？这个视频帮你解决所有难题！",
+          "content": "你是不是也遇到了IDU学校邮箱登不上的情况？别急！3分钟带你排查所有报错，轻松搞定微软账号关联... 转发给你身边需要的小伙伴吧！👇",
+          "topics": ["效率提升", "技术分享", "干货"]
+        }},
+        "version_3": {{
+          "title": "✅ 告别繁琐！10分钟搞定IDU邮箱全套配置，效率提升N倍！",
+          "content": "还在为邮箱配置头疼吗？超清晰视频演示，带你一步到位完成注册、改密和邮件转发自动规则设置，真的太香了！🔥",
+          "topics": ["学生党", "工具推荐", "技能提升"]
+        }}
+      }}
+    }}
+    """
+    
+    try:
+        model_name = config.get("gemini", {}).get("model", "gemini-flash-lite-latest")
+        model = genai.GenerativeModel(model_name=model_name)
+        response = model.generate_content(
+            prompt,
+            generation_config={"response_mime_type": "application/json"}
+        )
+        res_json = json.loads(response.text.strip())
+        cover_prompts = res_json.get("cover_prompts", {})
+        social_media_prompts = res_json.get("social_media_prompts", {})
+        print("[Gemini Metadata] 成功生成封面提示词与社交发布建议文案！")
+        return cover_prompts, social_media_prompts
+    except Exception as e:
+        print(f"[Gemini Metadata] [错误] 生成失败: {e}")
+        return None, None

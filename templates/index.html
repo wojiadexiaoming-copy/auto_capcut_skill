@@ -530,6 +530,12 @@
             color: #fbbf24;
             border: 1px solid rgba(245, 158, 11, 0.2);
         }
+
+        .tag-purple {
+            background-color: rgba(168, 85, 247, 0.15);
+            color: #c084fc;
+            border: 1px solid rgba(168, 85, 247, 0.2);
+        }
     </style>
 </head>
 <body>
@@ -943,10 +949,16 @@
                         if (project.has_video) tags += '<span class="tag tag-success">MP4成品已生成</span>';
                         if (project.has_script) tags += '<span class="tag tag-info">剧本已保存</span>';
                         if (project.has_cover_prompts) tags += '<span class="tag tag-warning">封面已生成</span>';
+                        if (project.has_social_prompts) tags += '<span class="tag tag-purple">文案已生成</span>';
                         
                         let coverBtn = '';
                         if (project.has_cover_prompts) {
                             coverBtn = `<button class="btn" onclick="showCoverModal('${project.name}')" style="padding: 6px 12px; font-size: 0.8rem; flex: 1; background: linear-gradient(135deg, #6366f1 0%, #ec4899 100%);">🎨 封面管理</button>`;
+                        }
+
+                        let socialBtn = '';
+                        if (project.has_social_prompts) {
+                            socialBtn = `<button class="btn" onclick="showSocialModal('${project.name}')" style="padding: 6px 12px; font-size: 0.8rem; flex: 1; background: linear-gradient(135deg, #a855f7 0%, #6366f1 100%);">📱 发布文案</button>`;
                         }
 
                         card.innerHTML = `
@@ -955,9 +967,10 @@
                                 <p>最近更新: ${project.time}</p>
                                 <div class="project-status-tags">${tags}</div>
                             </div>
-                            <div class="project-actions">
+                            <div class="project-actions" style="gap: 8px; flex-wrap: wrap;">
                                 <button class="btn btn-secondary" onclick="openProjectFolder('${project.folder}')" style="padding: 6px 12px; font-size: 0.8rem; flex: 1;">📂 打开目录</button>
                                 ${coverBtn}
+                                ${socialBtn}
                             </div>
                         `;
                         listContainer.appendChild(card);
@@ -1088,6 +1101,130 @@
             })
             .catch(err => alert("生图任务触发失败: " + err));
         }
+
+        let activeProjectForSocial = "";
+
+        function showSocialModal(projectName) {
+            activeProjectForSocial = projectName;
+            document.getElementById('socialStatusMessage').innerText = "";
+            
+            fetch(`/api/social_prompts?project_name=${encodeURIComponent(projectName)}`)
+                .then(res => res.json())
+                .then(data => {
+                    if (data.success) {
+                        const prompts = data.social_prompts;
+                        
+                        // 版本一
+                        const v1 = prompts.version_1 || {};
+                        document.getElementById('socialTitleV1').value = v1.title || "";
+                        document.getElementById('socialContentV1').value = v1.content || "";
+                        document.getElementById('socialTopicsV1').value = (v1.topics || []).join(', ');
+                        
+                        // 版本二
+                        const v2 = prompts.version_2 || {};
+                        document.getElementById('socialTitleV2').value = v2.title || "";
+                        document.getElementById('socialContentV2').value = v2.content || "";
+                        document.getElementById('socialTopicsV2').value = (v2.topics || []).join(', ');
+                        
+                        // 版本三
+                        const v3 = prompts.version_3 || {};
+                        document.getElementById('socialTitleV3').value = v3.title || "";
+                        document.getElementById('socialContentV3').value = v3.content || "";
+                        document.getElementById('socialTopicsV3').value = (v3.topics || []).join(', ');
+                        
+                        document.getElementById('socialModal').style.display = 'flex';
+                    } else {
+                        alert(data.message || "读取社交发布文案失败！");
+                    }
+                })
+                .catch(err => alert("读取文案出错: " + err));
+        }
+
+        function closeSocialModal() {
+            document.getElementById('socialModal').style.display = 'none';
+        }
+
+        function copyText(elementId) {
+            const txt = document.getElementById(elementId).value;
+            navigator.clipboard.writeText(txt).then(() => {
+                const statusBox = document.getElementById('socialStatusMessage');
+                statusBox.style.color = "var(--success-color)";
+                statusBox.innerText = "📋 已成功复制到剪贴板！";
+                setTimeout(() => { statusBox.innerText = ""; }, 1500);
+            }).catch(err => alert("复制失败: " + err));
+        }
+        
+        function copyCombinedText(versionNum) {
+            const title = document.getElementById(`socialTitleV${versionNum}`).value;
+            const content = document.getElementById(`socialContentV${versionNum}`).value;
+            const topicsStr = document.getElementById(`socialTopicsV${versionNum}`).value;
+            
+            // 格式化合并：标题 \n\n 正文 \n\n 话题
+            const topicsFormatted = topicsStr.split(',').map(t => {
+                let trimmed = t.trim();
+                if (!trimmed) return "";
+                return trimmed.startsWith('#') ? trimmed : '#' + trimmed;
+            }).filter(t => t.length > 0).join(' ');
+            
+            const combined = `${title}\n\n${content}\n\n${topicsFormatted}`;
+            
+            navigator.clipboard.writeText(combined).then(() => {
+                const statusBox = document.getElementById('socialStatusMessage');
+                statusBox.style.color = "var(--success-color)";
+                statusBox.innerText = "📋 已成功复制合并后完整文案！";
+                setTimeout(() => { statusBox.innerText = ""; }, 1500);
+            }).catch(err => alert("复制失败: " + err));
+        }
+
+        function saveSocialPrompts() {
+            if (!activeProjectForSocial) return;
+            
+            const statusBox = document.getElementById('socialStatusMessage');
+            statusBox.style.color = "var(--text-muted)";
+            statusBox.innerText = "正在保存...";
+            
+            const parseTopics = (val) => val.split(',').map(t => t.trim()).filter(t => t.length > 0);
+            
+            const social_prompts = {
+                version_1: {
+                    title: document.getElementById('socialTitleV1').value,
+                    content: document.getElementById('socialContentV1').value,
+                    topics: parseTopics(document.getElementById('socialTopicsV1').value)
+                },
+                version_2: {
+                    title: document.getElementById('socialTitleV2').value,
+                    content: document.getElementById('socialContentV2').value,
+                    topics: parseTopics(document.getElementById('socialTopicsV2').value)
+                },
+                version_3: {
+                    title: document.getElementById('socialTitleV3').value,
+                    content: document.getElementById('socialContentV3').value,
+                    topics: parseTopics(document.getElementById('socialTopicsV3').value)
+                }
+            };
+            
+            fetch('/api/save_social_prompts', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    project_name: activeProjectForSocial,
+                    social_prompts: social_prompts
+                })
+            })
+            .then(res => res.json())
+            .then(data => {
+                if (data.success) {
+                    statusBox.style.color = "var(--success-color)";
+                    statusBox.innerText = "💾 保存成功！";
+                    setTimeout(() => { statusBox.innerText = ""; }, 2000);
+                    // 重新加载项目库刷新 tag 标签
+                    loadProjects();
+                } else {
+                    alert("保存失败: " + data.message);
+                }
+            })
+            .catch(err => alert("保存出错: " + err));
+        }
     </script>
 
     <!-- 封面提示词与生图管理模态框 -->
@@ -1119,6 +1256,110 @@
                 <button class="btn btn-secondary" onclick="closeCoverModal()">关闭</button>
                 <button class="btn" onclick="saveCoverPrompts()" style="background: var(--success-color);">💾 保存修改</button>
                 <button class="btn btn-primary" onclick="regenerateCovers()" style="background: linear-gradient(135deg, #6366f1 0%, #ec4899 100%);">🎨 一键开始生图 (并发/降级)</button>
+            </div>
+    <!-- 社交发布文案管理模态框 -->
+    <div id="socialModal" class="modal-overlay" style="display: none;">
+        <div class="modal-container" style="max-width: 900px; width: 90%; max-height: 85vh;">
+            <div class="modal-header">
+                <h3>📱 自媒体发布引流文案建议</h3>
+                <button class="modal-close-btn" onclick="closeSocialModal()">&times;</button>
+            </div>
+            <div class="modal-body" style="padding: 20px;">
+                <p style="color: var(--text-muted); font-size: 0.88rem; margin-bottom: 16px;">
+                    大模型已根据视频与旁白生成以下 3 个版本的社交平台发布引流建议（带 Emoji 和 Markdown 排版，适合发布在小红书、 B站、抖音等）：
+                </p>
+                
+                <div style="display: flex; flex-direction: column; gap: 20px;">
+                    <!-- 版本一 -->
+                    <div style="background: rgba(255, 255, 255, 0.02); border: 1px solid var(--border-color); border-radius: 12px; padding: 16px;">
+                        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
+                            <label style="font-weight: 600; color: #c084fc; font-size: 0.95rem;">🔥 版本一（直接明了，吸引目标用户）</label>
+                            <button class="btn btn-secondary" onclick="copyCombinedText(1)" style="padding: 4px 8px; font-size: 0.75rem; background: rgba(168, 85, 247, 0.2); border-color: rgba(168, 85, 247, 0.3); color: #c084fc;">📋 复制完整排版文案</button>
+                        </div>
+                        <div style="display: flex; flex-direction: column; gap: 10px;">
+                            <div>
+                                <span style="font-size: 0.8rem; color: var(--text-muted); display: block; margin-bottom: 4px;">发布标题：</span>
+                                <div style="display: flex; gap: 8px;">
+                                    <input type="text" id="socialTitleV1" style="flex: 1; background: rgba(0, 0, 0, 0.35); border: 1px solid var(--border-color); border-radius: 6px; padding: 6px 12px; color: var(--text-main); font-family: var(--font-main); font-size: 0.9rem;">
+                                    <button class="btn btn-secondary" onclick="copyText('socialTitleV1')" style="padding: 4px 8px; font-size: 0.75rem;">复制</button>
+                                </div>
+                            </div>
+                            <div>
+                                <span style="font-size: 0.8rem; color: var(--text-muted); display: block; margin-bottom: 4px;">正文内容：</span>
+                                <textarea id="socialContentV1" rows="4" style="width: 100%; background: rgba(0, 0, 0, 0.35); border: 1px solid var(--border-color); border-radius: 6px; padding: 8px 12px; color: var(--text-main); font-family: var(--font-main); font-size: 0.9rem; resize: vertical; line-height: 1.5;"></textarea>
+                                <div style="text-align: right; margin-top: 4px;">
+                                    <button class="btn btn-secondary" onclick="copyText('socialContentV1')" style="padding: 4px 8px; font-size: 0.75rem;">仅复制正文</button>
+                                </div>
+                            </div>
+                            <div>
+                                <span style="font-size: 0.8rem; color: var(--text-muted); display: block; margin-bottom: 4px;">话题标签 (英文逗号分隔)：</span>
+                                <input type="text" id="socialTopicsV1" style="width: 100%; background: rgba(0, 0, 0, 0.35); border: 1px solid var(--border-color); border-radius: 6px; padding: 6px 12px; color: var(--text-main); font-family: var(--font-main); font-size: 0.9rem;">
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 版本二 -->
+                    <div style="background: rgba(255, 255, 255, 0.02); border: 1px solid var(--border-color); border-radius: 12px; padding: 16px;">
+                        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
+                            <label style="font-weight: 600; color: #c084fc; font-size: 0.95rem;">😱 版本二（强调痛点，制造紧迫感）</label>
+                            <button class="btn btn-secondary" onclick="copyCombinedText(2)" style="padding: 4px 8px; font-size: 0.75rem; background: rgba(168, 85, 247, 0.2); border-color: rgba(168, 85, 247, 0.3); color: #c084fc;">📋 复制完整排版文案</button>
+                        </div>
+                        <div style="display: flex; flex-direction: column; gap: 10px;">
+                            <div>
+                                <span style="font-size: 0.8rem; color: var(--text-muted); display: block; margin-bottom: 4px;">发布标题：</span>
+                                <div style="display: flex; gap: 8px;">
+                                    <input type="text" id="socialTitleV2" style="flex: 1; background: rgba(0, 0, 0, 0.35); border: 1px solid var(--border-color); border-radius: 6px; padding: 6px 12px; color: var(--text-main); font-family: var(--font-main); font-size: 0.9rem;">
+                                    <button class="btn btn-secondary" onclick="copyText('socialTitleV2')" style="padding: 4px 8px; font-size: 0.75rem;">复制</button>
+                                </div>
+                            </div>
+                            <div>
+                                <span style="font-size: 0.8rem; color: var(--text-muted); display: block; margin-bottom: 4px;">正文内容：</span>
+                                <textarea id="socialContentV2" rows="4" style="width: 100%; background: rgba(0, 0, 0, 0.35); border: 1px solid var(--border-color); border-radius: 6px; padding: 8px 12px; color: var(--text-main); font-family: var(--font-main); font-size: 0.9rem; resize: vertical; line-height: 1.5;"></textarea>
+                                <div style="text-align: right; margin-top: 4px;">
+                                    <button class="btn btn-secondary" onclick="copyText('socialContentV2')" style="padding: 4px 8px; font-size: 0.75rem;">仅复制正文</button>
+                                </div>
+                            </div>
+                            <div>
+                                <span style="font-size: 0.8rem; color: var(--text-muted); display: block; margin-bottom: 4px;">话题标签 (英文逗号分隔)：</span>
+                                <input type="text" id="socialTopicsV2" style="width: 100%; background: rgba(0, 0, 0, 0.35); border: 1px solid var(--border-color); border-radius: 6px; padding: 6px 12px; color: var(--text-main); font-family: var(--font-main); font-size: 0.9rem;">
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 版本三 -->
+                    <div style="background: rgba(255, 255, 255, 0.02); border: 1px solid var(--border-color); border-radius: 12px; padding: 16px;">
+                        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
+                            <label style="font-weight: 600; color: #c084fc; font-size: 0.95rem;">✅ 版本三（结合热点，增强可读性）</label>
+                            <button class="btn btn-secondary" onclick="copyCombinedText(3)" style="padding: 4px 8px; font-size: 0.75rem; background: rgba(168, 85, 247, 0.2); border-color: rgba(168, 85, 247, 0.3); color: #c084fc;">📋 复制完整排版文案</button>
+                        </div>
+                        <div style="display: flex; flex-direction: column; gap: 10px;">
+                            <div>
+                                <span style="font-size: 0.8rem; color: var(--text-muted); display: block; margin-bottom: 4px;">发布标题：</span>
+                                <div style="display: flex; gap: 8px;">
+                                    <input type="text" id="socialTitleV3" style="flex: 1; background: rgba(0, 0, 0, 0.35); border: 1px solid var(--border-color); border-radius: 6px; padding: 6px 12px; color: var(--text-main); font-family: var(--font-main); font-size: 0.9rem;">
+                                    <button class="btn btn-secondary" onclick="copyText('socialTitleV3')" style="padding: 4px 8px; font-size: 0.75rem;">复制</button>
+                                </div>
+                            </div>
+                            <div>
+                                <span style="font-size: 0.8rem; color: var(--text-muted); display: block; margin-bottom: 4px;">正文内容：</span>
+                                <textarea id="socialContentV3" rows="4" style="width: 100%; background: rgba(0, 0, 0, 0.35); border: 1px solid var(--border-color); border-radius: 6px; padding: 8px 12px; color: var(--text-main); font-family: var(--font-main); font-size: 0.9rem; resize: vertical; line-height: 1.5;"></textarea>
+                                <div style="text-align: right; margin-top: 4px;">
+                                    <button class="btn btn-secondary" onclick="copyText('socialContentV3')" style="padding: 4px 8px; font-size: 0.75rem;">仅复制正文</button>
+                                </div>
+                            </div>
+                            <div>
+                                <span style="font-size: 0.8rem; color: var(--text-muted); display: block; margin-bottom: 4px;">话题标签 (英文逗号分隔)：</span>
+                                <input type="text" id="socialTopicsV3" style="width: 100%; background: rgba(0, 0, 0, 0.35); border: 1px solid var(--border-color); border-radius: 6px; padding: 6px 12px; color: var(--text-main); font-family: var(--font-main); font-size: 0.9rem;">
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                
+                <div id="socialStatusMessage" style="color: var(--success-color); font-size: 0.85rem; margin-top: 10px; min-height: 20px;"></div>
+            </div>
+            <div class="modal-footer" style="padding: 15px 20px;">
+                <button class="btn btn-secondary" onclick="closeSocialModal()">关闭</button>
+                <button class="btn" onclick="saveSocialPrompts()" style="background: var(--success-color);">💾 保存修改</button>
             </div>
         </div>
     </div>
