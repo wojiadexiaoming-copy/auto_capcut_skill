@@ -572,3 +572,83 @@ def generate_metadata_from_script(script_content, config):
     except Exception as e:
         print(f"[Gemini Metadata] [错误] 生成失败: {e}")
         return None, None
+
+
+def save_cover_prompts_txt(cover_prompts, txt_path):
+    """
+    将封面提示词字典格式化写入 txt 记事本文件。
+    """
+    try:
+        lines = []
+        lines.append("============================================================")
+        lines.append("           自媒体封面设计提示词 (V3.0 三版本方案)")
+        lines.append("============================================================")
+        lines.append("")
+        
+        version_names = {
+            "version_1": "【版本一：标题与专业人物对焦型】",
+            "version_2": "【版本二：模块化、信息卡片型】",
+            "version_3": "【版本三：动态、美式漫画风格混合型】"
+        }
+        
+        for k in ["version_1", "version_2", "version_3"]:
+            vname = version_names.get(k, f"【{k}】")
+            val = cover_prompts.get(k, "").strip()
+            lines.append(vname)
+            lines.append(val)
+            lines.append("")
+            lines.append("-" * 60)
+            lines.append("")
+            
+        # 移除最后一个分隔线
+        if len(lines) > 5:
+            lines = lines[:-3]
+            
+        with open(txt_path, "w", encoding="utf-8") as f:
+            f.write("\n".join(lines))
+    except Exception as e:
+        print(f"[Gemini Helper] 写入 cover_prompts.txt 失败: {e}")
+
+
+def save_social_prompts_txt(social_prompts, txt_path):
+    """
+    将社交发布文案建议字典格式化写入 txt 记事本文件。
+    """
+    try:
+        lines = []
+        lines.append("============================================================")
+        lines.append("           自媒体发布社交平台引流文案建议")
+        lines.append("============================================================")
+        lines.append("")
+        
+        version_names = {
+            "version_1": "🔥 版本一（直接明了，吸引目标用户）",
+            "version_2": "😱 版本二（强调痛点，制造紧迫感）",
+            "version_3": "✅ 版本三（结合热点，增强可读性）"
+        }
+        
+        for k in ["version_1", "version_2", "version_3"]:
+            vname = version_names.get(k, f"【{k}】")
+            vdata = social_prompts.get(k, {})
+            title = vdata.get("title", "").strip()
+            content = vdata.get("content", "").strip()
+            topics = vdata.get("topics", [])
+            topics_str = " ".join([t.strip() if t.strip().startswith("#") else "#" + t.strip() for t in topics])
+            
+            lines.append(vname)
+            lines.append(f"发布标题：\n{title}")
+            lines.append("")
+            lines.append(f"正文内容：\n{content}")
+            lines.append("")
+            lines.append(f"话题标签：\n{topics_str}")
+            lines.append("")
+            lines.append("-" * 60)
+            lines.append("")
+            
+        if len(lines) > 5:
+            lines = lines[:-3]
+            
+        with open(txt_path, "w", encoding="utf-8") as f:
+            f.write("\n".join(lines))
+    except Exception as e:
+        print(f"[Gemini Helper] 写入 social_media_prompts.txt 失败: {e}")

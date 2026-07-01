@@ -241,11 +241,16 @@ def save_cover_prompts_api():
         
     drafts_root = get_drafts_root()
     prompts_path = os.path.join(drafts_root, project_name, "cover_prompts.json")
+    txt_path = os.path.join(drafts_root, project_name, "cover_prompts.txt")
     try:
         os.makedirs(os.path.dirname(prompts_path), exist_ok=True)
         with open(prompts_path, "w", encoding="utf-8") as f:
             json.dump(cover_prompts, f, ensure_ascii=False, indent=2)
-        return jsonify({"success": True, "message": "封面提示词保存成功！"})
+            
+        from utils.gemini_helper import save_cover_prompts_txt
+        save_cover_prompts_txt(cover_prompts, txt_path)
+        
+        return jsonify({"success": True, "message": "封面提示词保存成功（同步更新TXT记事本）！"})
     except Exception as e:
         return jsonify({"success": False, "message": str(e)}), 500
 
@@ -277,11 +282,16 @@ def save_social_prompts_api():
         
     drafts_root = get_drafts_root()
     social_path = os.path.join(drafts_root, project_name, "social_media_prompts.json")
+    txt_path = os.path.join(drafts_root, project_name, "social_media_prompts.txt")
     try:
         os.makedirs(os.path.dirname(social_path), exist_ok=True)
         with open(social_path, "w", encoding="utf-8") as f:
             json.dump(social_prompts, f, ensure_ascii=False, indent=2)
-        return jsonify({"success": True, "message": "社交文案建议保存成功！"})
+            
+        from utils.gemini_helper import save_social_prompts_txt
+        save_social_prompts_txt(social_prompts, txt_path)
+        
+        return jsonify({"success": True, "message": "社交文案建议保存成功（同步更新TXT记事本）！"})
     except Exception as e:
         return jsonify({"success": False, "message": str(e)}), 500
 

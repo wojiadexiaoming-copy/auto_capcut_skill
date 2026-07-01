@@ -253,11 +253,14 @@ def main():
     
     import json
     # 保存已生成的封面与文案建议
+    from utils.gemini_helper import save_cover_prompts_txt, save_social_prompts_txt
     if cover_prompts:
         try:
             with open(prompts_path, "w", encoding="utf-8") as pf:
                 json.dump(cover_prompts, pf, ensure_ascii=False, indent=2)
-            print(f"[Main] 成功保存封面提示词: {prompts_path}")
+            print(f"[Main] 成功保存封面提示词 JSON: {prompts_path}")
+            # 同步写入 TXT
+            save_cover_prompts_txt(cover_prompts, os.path.join(project_dir, "cover_prompts.txt"))
         except Exception as e_pf:
             print(f"[Main] [警告] 保存封面提示词失败: {e_pf}")
             
@@ -265,29 +268,35 @@ def main():
         try:
             with open(social_path, "w", encoding="utf-8") as sf:
                 json.dump(social_media_prompts, sf, ensure_ascii=False, indent=2)
-            print(f"[Main] 成功保存社交发布建议: {social_path}")
+            print(f"[Main] 成功保存社交发布建议 JSON: {social_path}")
+            # 同步写入 TXT
+            save_social_prompts_txt(social_media_prompts, os.path.join(project_dir, "social_media_prompts.txt"))
         except Exception as e_sf:
             print(f"[Main] [警告] 保存社交发布建议失败: {e_sf}")
 
     # 编译模式下的补充提取逻辑
-    if not os.path.exists(prompts_path) or not os.path.exists(social_path):
+    if not os.path.exists(prompts_path) or not os.path.exists(social_path) or not os.path.exists(os.path.join(project_dir, "cover_prompts.txt")) or not os.path.exists(os.path.join(project_dir, "social_media_prompts.txt")):
         if os.path.exists(input_script):
-            print("\n[Main] 检测到未完全生成封面或社交文案建议，正在请求 Gemini 自动提炼元数据...")
+            print("\n[Main] 检测到未完全生成封面或社交文案建议（JSON或TXT记事本缺失），正在请求 Gemini 自动提炼元数据...")
             try:
                 with open(input_script, "r", encoding="utf-8") as sf:
                     script_content = sf.read()
                 from utils.gemini_helper import generate_metadata_from_script
                 comp_covers, comp_socials = generate_metadata_from_script(script_content, config)
                 
-                if comp_covers and not os.path.exists(prompts_path):
-                    with open(prompts_path, "w", encoding="utf-8") as pf:
-                        json.dump(comp_covers, pf, ensure_ascii=False, indent=2)
-                    print(f"[Main] 成功补全封面提示词: {prompts_path}")
+                if comp_covers:
+                    if not os.path.exists(prompts_path):
+                        with open(prompts_path, "w", encoding="utf-8") as pf:
+                            json.dump(comp_covers, pf, ensure_ascii=False, indent=2)
+                        print(f"[Main] 成功补全封面提示词 JSON: {prompts_path}")
+                    save_cover_prompts_txt(comp_covers, os.path.join(project_dir, "cover_prompts.txt"))
                     
-                if comp_socials and not os.path.exists(social_path):
-                    with open(social_path, "w", encoding="utf-8") as sf:
-                        json.dump(comp_socials, sf, ensure_ascii=False, indent=2)
-                    print(f"[Main] 成功补全社交发布建议: {social_path}")
+                if comp_socials:
+                    if not os.path.exists(social_path):
+                        with open(social_path, "w", encoding="utf-8") as sf:
+                            json.dump(comp_socials, sf, ensure_ascii=False, indent=2)
+                        print(f"[Main] 成功补全社交发布建议 JSON: {social_path}")
+                    save_social_prompts_txt(comp_socials, os.path.join(project_dir, "social_media_prompts.txt"))
             except Exception as e_comp_meta:
                 print(f"[Main] [警告] 补全元数据失败: {e_comp_meta}")
         
