@@ -341,7 +341,17 @@
                 </div>
                 
                 <!-- Feedback Input Box -->
-                <div class="p-md bg-surface border-t border-outline-variant shrink-0">
+                <div class="p-md bg-surface border-t border-outline-variant shrink-0 space-y-sm">
+                    <div class="flex items-center justify-between px-xs">
+                        <span class="font-label-sm text-label-sm text-on-surface-variant flex items-center gap-xs">
+                            <span class="material-symbols-outlined text-sm">schema</span>
+                            版本迭代控制：
+                        </span>
+                        <select id="copilotVersionMode" class="bg-white border border-outline-variant rounded px-xs py-0.5 font-label-sm text-label-sm text-on-surface focus:ring-0">
+                            <option value="overwrite">直接覆盖当前版本 (默认)</option>
+                            <option value="new_version">新建对比迭代版本 (名字+编号+时间戳)</option>
+                        </select>
+                    </div>
                     <div class="flex gap-sm items-center bg-white border border-outline-variant rounded-lg p-xs focus-within:border-primary focus-within:ring-1 focus-within:ring-primary transition-all">
                         <input id="copilotInput" class="flex-1 bg-transparent border-none focus:ring-0 font-body-md text-body-md px-sm py-sm outline-none" placeholder="输入修改指令，例如：'把第二段解说词改短一些，多留3秒定格'..." type="text" onkeydown="if(event.key==='Enter') sendCopilotFeedback()"/>
                         <button onclick="sendCopilotFeedback()" class="w-10 h-10 rounded-full bg-primary-container text-white flex items-center justify-center hover:bg-opacity-90 transition-opacity">
@@ -834,6 +844,7 @@
         statusBox.innerText = "🤖 AI 导演正在理解修改建议并重构时间轴，请稍候...";
         
         const videoPath = document.getElementById('videoPath').value;
+        const versionMode = document.getElementById('copilotVersionMode').value;
         
         fetch('/api/chat_feedback', {
             method: 'POST',
@@ -841,7 +852,8 @@
             body: JSON.stringify({
                 project_name: activeProjectForCopilot,
                 feedback: feedbackText,
-                video_path: videoPath
+                video_path: videoPath,
+                version_mode: versionMode
             })
         })
         .then(res => res.json())
@@ -850,11 +862,19 @@
                 statusBox.style.color = "#07c160";
                 statusBox.innerText = "✅ 剧本重构完成！自动拼接编译任务已启动。";
                 
+                let notice = "";
+                if (data.new_project_name && data.new_project_name !== activeProjectForCopilot) {
+                    activeProjectForCopilot = data.new_project_name;
+                    document.getElementById('copilotActiveProj').innerText = "当前项目: " + data.new_project_name;
+                    notice = `已检测到“新建版本”模式，系统已成功复制素材并创建全新项目文件夹：<strong class="text-secondary">${data.new_project_name}</strong>。<br>`;
+                }
+                
                 chatHistory.innerHTML += `
                     <div class="flex justify-start">
                         <div class="bg-white border border-outline-variant text-on-surface px-md py-sm rounded-lg rounded-tl-none max-w-[85%] font-body-md text-body-md shadow-sm">
                             <strong>🤖 AI 导演：</strong><br>
-                            剧本及定格节点已完成微调，并覆写了本地 script.txt 资源！<br>
+                            ${notice}
+                            剧本及定格节点已完成微调，已安全覆写对应剧本资源！<br>
                             <span class="text-primary font-bold">${data.message}</span>
                         </div>
                     </div>

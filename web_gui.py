@@ -366,6 +366,26 @@ def regenerate_covers_api():
 # 全局缓存活跃的 chat 会话对象
 active_chat_sessions = {}
 
+def parse_project_version_and_basename(folder_name):
+    import re
+    # 匹配时间戳后缀 _YYYYMMDD_HHMMSS
+    ts_match = re.search(r'_(\d{8}_\d{6})$', folder_name)
+    if ts_match:
+        name_without_ts = folder_name[:ts_match.start()]
+    else:
+        name_without_ts = folder_name
+
+    # 匹配末尾的版本编号，如 _01, _02 等
+    version_match = re.search(r'_(\d+)$', name_without_ts)
+    if version_match:
+        version_num = int(version_match.group(1))
+        basename = name_without_ts[:version_match.start()]
+    else:
+        version_num = 0
+        basename = name_without_ts
+        
+    return basename, version_num
+
 @app.route("/api/chat_feedback", methods=["POST"])
 def chat_feedback_api():
     global active_chat_sessions
@@ -373,6 +393,7 @@ def chat_feedback_api():
     project_name = data.get("project_name", "")
     feedback_text = data.get("feedback", "").strip()
     video_path = data.get("video_path", "").strip()
+    version_mode = data.get("version_mode", "overwrite").strip() # overwrite 或 new_version
     
     if not project_name or not feedback_text:
         return jsonify({"success": False, "message": "项目名称和反馈内容不能为空！"}), 400
@@ -399,6 +420,27 @@ def chat_feedback_api():
         from utils.gemini_helper import load_chat_history
         chat = load_chat_history(project_dir, model)
         active_chat_sessions[project_name] = chat
+
+    # 1.5 如果选择“新建版本”迭代，复制整个项目文件夹到全新带版本号的目录中，并切换上下文
+    if version_mode == "new_version":
+        basename, version_num = parse_project_version_and_basename(project_name)
+        new_version_num = version_num + 1
+        import time
+        new_timestamp = time.strftime("%Y%m%d_%H%M%S")
+        new_project_name = f"{basename}_{new_version_num:02d}_{new_timestamp}"
+        new_project_dir = os.path.join(drafts_root, new_project_name)
+        
+        try:
+            import shutil
+            shutil.copytree(project_dir, new_project_dir)
+            # 切换项目路径与项目名称上下文
+            project_dir = new_project_dir
+            project_name = new_project_name
+            # 将当前会话句柄继承转移给新项目
+            active_chat_sessions[new_project_name] = chat
+        except Exception as e_copy:
+            print(f"[Web GUI] [警告] 新建对比版本复制文件夹失败: {e_copy}")
+            return jsonify({"success": False, "message": f"新建对比版本时，复制项目文件夹失败: {str(e_copy)}"}), 500
         
     # 2. 构造反馈 Prompt，并施加结构化 Schema 约束
     prompt = f"""
@@ -489,7 +531,8 @@ def chat_feedback_api():
         if not resolved_video_path or not os.path.exists(resolved_video_path):
             return jsonify({
                 "success": True, 
-                "message": "AI 剧本和配音已成功重新微调修改！由于未在工程目录中匹配到原始视频文件，已跳过本地自动编译重剪，您可以手动点击执行拼接。"
+                "message": "AI 剧本和配音已成功重新微调修改！由于未在工程目录中匹配到原始视频文件，已跳过本地自动编译重剪，您可以手动点击执行拼接。",
+                "new_project_name": project_name
             })
             
         cmd = [
@@ -505,7 +548,8 @@ def chat_feedback_api():
         
         return jsonify({
             "success": True,
-            "message": "AI 导演微调重写成功！后台快速重新剪辑合并任务已启动，请在下方的日志面板查看进度！"
+            "message": "AI 导演微调重写成功！后台快速重新剪辑合并任务已启动，请在下方的日志面板查看进度！",
+            "new_project_name": project_name
         })
         
     except Exception as e:
