@@ -6,11 +6,25 @@ from PIL import Image
 from google import genai
 from google.genai import types
 
-def generate_covers_async(project_dir, config):
+def generate_covers_async(project_dir, config, force=False):
     """
     异步/多线程生图主入口，由 main.py 启动。
     """
     print("\n[Cover Generator] 封面生图线程已启动...")
+    
+    if force:
+        print("[Cover Generator] 检测到启用强制覆盖模式，正在清理项目目录下的旧封面图片...")
+        try:
+            for item in os.listdir(project_dir):
+                if item.startswith("cover_") and item.endswith(".png"):
+                    item_path = os.path.join(project_dir, item)
+                    try:
+                        os.remove(item_path)
+                        print(f"  - 已删除旧封面: {item}")
+                    except Exception as e_del:
+                        print(f"  - 删除旧封面失败: {item}, 错误: {e_del}")
+        except Exception as e_ls:
+            print(f"[Cover Generator] 清理旧封面目录列表出错: {e_ls}")
     
     # 1. 检查配置与提示词文件是否存在
     cover_cfg = config.get("cover", {})

@@ -195,87 +195,76 @@ def main():
     if not drafts_root:
         drafts_root = os.path.abspath("jianying_drafts")
 
-    # 3. 确定项目名称与剧本脚本路径 (加强同名防跨项目混淆校验)
+    import time
+    timestamp = time.strftime("%Y%m%d_%H%M%S")
+
+    # 3. 确定项目名称与归类目录
     project_name = args.project_name
     input_script = args.script
+    project_dir = None
     
-    if not input_script:
-        if project_name:
-            # Case A: 用户显式指定了项目名称，但未指定剧本路径。优先在该项目目录下寻找 script.txt
-            proj_script_path = os.path.join(drafts_root, project_name, "script.txt")
-            if os.path.exists(proj_script_path):
-                input_script = proj_script_path
-            elif os.path.exists("script.txt"):
-                extracted_name = extract_project_name("script.txt", "")
-                if extracted_name == project_name:
-                    input_script = "script.txt"
-        else:
-            # Case B: 用户既没有指定项目名称，也没有指定剧本路径。
-            # 先根据输入视频的基本名推导一个临时的项目名
-            video_base = os.path.splitext(os.path.basename(input_video))[0]
-            video_base_clean = re.sub(r'[\\/:*?"<>|]', '', video_base).replace(" ", "_")
-            derived_name = f"{video_base_clean}_自动剪辑"
+    # 3.1. 如果用户显式指定了外部剧本路径，直接使用该剧本所在目录作为项目目录
+    if input_script:
+        input_script = os.path.abspath(input_script)
+        project_dir = os.path.dirname(input_script)
+        if not project_name:
+            project_name = os.path.basename(project_dir)
             
-            proj_script_path = os.path.join(drafts_root, derived_name, "script.txt")
-            if os.path.exists(proj_script_path):
-                input_script = proj_script_path
-                project_name = derived_name
-            elif os.path.exists("script.txt"):
-                extracted_name = extract_project_name("script.txt", "")
-                if extracted_name == derived_name:
-                    input_script = "script.txt"
-                    project_name = derived_name
-                elif extracted_name:
-                    # 根目录下的 script.txt 属于其他项目，不能跨视频误用
-                    print(f"[Main] 发现根目录下存在 script.txt，但其项目名称标记为 '{extracted_name}'，与当前推导项目 '{derived_name}' 不匹配，将忽略此脚本并触发大模型导演。")
-                else:
-                    # 根目录下的 script.txt 没有指定项目名，作为兜底可以使用
-                    input_script = "script.txt"
-                    project_name = derived_name
-            else:
-                project_name = derived_name
-    else:
-        # Case C: 用户显式指定了剧本路径。如果未指定项目名称，则尝试从指定的剧本头部读取
-        if not project_name and os.path.exists(input_script):
-            project_name = extract_project_name(input_script, "")
-
+    # 3.2. 如果没有指定 project_dir，我们需要根据 project_name 或默认视频名生成，并附加可视化时间戳以进行版本隔离
+    if not project_dir:
+        if project_name:
+            project_name = f"{project_name}_{timestamp}"
+        else:
+            video_base = os.path.splitext(os.path.basename(input_video))[0]
+            project_name = f"{video_base}_自动剪辑_{timestamp}"
+            
+        project_dir = os.path.join(drafts_root, project_name)
+        os.makedirs(project_dir, exist_ok=True)
+        
+    if not input_script:
+        input_script = os.path.join(project_dir, "script.txt")
+        
     # 4.2. 运行大模型导演生成剧本 (如果剧本不存在)
     cover_prompts = None
     social_media_prompts = None
-    if not input_script or not os.path.exists(input_script):
-        print(f"\n[Main] 未检测到旁白脚本文件。")
+    is_new_director_run = False
+    
+    if not os.path.exists(input_script):
+        print(f"\n[Main] 未检测到旁白脚本文件 '{input_script}'。")
         gemini_api = os.environ.get("GEMINI_API_KEY") or config.get("gemini", {}).get("api_key")
         if gemini_api:
             print("[Main] 检测到已配置 Gemini API Key，正在启动云端大模型【双阶段音画闭环】理解视频并定位台词...")
-            temp_script_path = "temp_script.txt"
+            temp_script_path = os.path.join(project_dir, "temp_script.txt")
             success, gen_project_name, cover_prompts, social_media_prompts = generate_script_from_video(input_video, config, temp_script_path)
-            if success and gen_project_name:
-                project_name = args.project_name or gen_project_name
-                project_dir = os.path.join(drafts_root, project_name)
-                os.makedirs(project_dir, exist_ok=True)
-                input_script = f"{project_dir}/script.txt"
+            if success:
+                # 如果用户最初没有指定 project_name，则以大模型生成的项目名称重新定义更易读的目录名称
+                if not args.project_name and gen_project_name:
+                    new_project_name = f"{gen_project_name}_{timestamp}"
+                    new_project_dir = os.path.join(drafts_root, new_project_name)
+                    try:
+                        if os.path.exists(new_project_dir):
+                            import shutil
+                            shutil.rmtree(new_project_dir)
+                        os.rename(project_dir, new_project_dir)
+                        project_name = new_project_name
+                        project_dir = new_project_dir
+                        input_script = os.path.join(project_dir, "script.txt")
+                        temp_script_path = os.path.join(project_dir, "temp_script.txt")
+                    except Exception as e_rename:
+                        print(f"[Main] [警告] 重命名项目目录失败，将沿用默认项目目录: {e_rename}")
+                        
                 if os.path.exists(input_script):
                     os.remove(input_script)
                 os.rename(temp_script_path, input_script)
+                is_new_director_run = True
             else:
-                print("[错误] 大模型脚本生成失败。请手动创建 'script.txt' 写入解说词后再试。")
+                print(f"[错误] 大模型脚本生成失败。请手动创建 '{input_script}' 写入解说词后再试。")
                 if os.path.exists(temp_script_path):
                     os.remove(temp_script_path)
                 return
         else:
-            print("[错误] 未配置大模型 API 且 script.txt 不存在。请参考说明配置 API 或手动提供 script.txt。")
+            print(f"[错误] 未配置大模型 API 且 '{input_script}' 不存在。请参考说明配置 API 或手动提供该剧本。")
             return
-            
-    # 4.3. 兜底项目名称：若依然没有获取到，使用视频文件基本名
-    if not project_name:
-        video_base = os.path.splitext(os.path.basename(input_video))[0]
-        project_name = f"{video_base}_自动剪辑"
-        
-    # 4.4. 确定最终的归类目录并定位脚本
-    project_dir = os.path.join(drafts_root, project_name)
-    os.makedirs(project_dir, exist_ok=True)
-    if not input_script:
-        input_script = f"{project_dir}/script.txt"
 
     # 4.5. 检查并写入/补充封面提示词与社交发布建议
     prompts_path = os.path.join(project_dir, "cover_prompts.json")
@@ -347,7 +336,7 @@ def main():
         from utils.cover_helper import generate_covers_async
         cover_thread = threading.Thread(
             target=generate_covers_async,
-            args=(project_dir, config),
+            args=(project_dir, config, is_new_director_run),
             name="CoverGeneratorThread"
         )
         cover_thread.start()

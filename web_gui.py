@@ -155,14 +155,18 @@ def run_pipeline():
         
     # 如果是“仅执行拼接”模式，代表剧本已存在，我们需要确保不触发大模型导演。
     if mode == "compile":
-        if project_name:
-            drafts_root = get_drafts_root()
-            script_path = os.path.join(drafts_root, project_name, "script.txt")
+        if not project_name:
+            # 根据视频名称，推导默认项目名进行脚本查找
+            video_base = os.path.splitext(os.path.basename(video_path))[0]
+            project_name_resolved = f"{video_base}_自动剪辑"
         else:
-            script_path = "script.txt"
+            project_name_resolved = project_name
+            
+        drafts_root = get_drafts_root()
+        script_path = os.path.join(drafts_root, project_name_resolved, "script.txt")
             
         if not os.path.exists(script_path):
-            return jsonify({"success": False, "message": f"模式为【仅剪辑拼接】，但在当前项目路径下未找到剪辑剧本 {script_path}！请先执行智能导演生成剧本。"})
+            return jsonify({"success": False, "message": f"模式为【仅剪辑拼接】，但在项目路径下未找到剪辑剧本 {script_path}！请先执行智能导演生成剧本。"})
         cmd.extend(["--script", script_path])
         
     # 在后台线程运行，防止阻塞 Flask 服务
@@ -310,11 +314,11 @@ def regenerate_covers_api():
     from utils.cover_helper import generate_covers_async
     t = threading.Thread(
         target=generate_covers_async,
-        args=(project_dir, config_data),
+        args=(project_dir, config_data, True),
         name="CoverGeneratorThread"
     )
     t.start()
-    return jsonify({"success": True, "message": "封面生成任务已在后台启动！请查看终端控制台日志，或刷新目录查看新生成的封面文件。"})
+    return jsonify({"success": True, "message": "已在后台启动强制更新封面生图任务！请查看终端控制台日志，或刷新目录查看新生成的封面文件。"})
 
 @app.route("/api/open_folder", methods=["POST"])
 def open_folder():
