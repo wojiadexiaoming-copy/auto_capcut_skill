@@ -121,7 +121,7 @@ def manage_config():
 @app.route("/api/select_file", methods=["POST"])
 def select_file():
     # 采用 Tkinter 打开系统级原生文件对话框
-    file_type = request.json.get("type", "video") # video, audio, image
+    file_type = request.json.get("type", "video") # video, audio, image, directory
     
     import tkinter as tk
     from tkinter import filedialog
@@ -145,6 +145,10 @@ def select_file():
         file_path = filedialog.askopenfilename(
             title="选择站位肖像图",
             filetypes=[("图片文件", "*.png;*.jpg;*.jpeg;*.webp"), ("所有文件", "*.*")]
+        )
+    elif file_type == "directory":
+        file_path = filedialog.askdirectory(
+            title="选择剪映草稿存放根目录"
         )
         
     root.destroy()
