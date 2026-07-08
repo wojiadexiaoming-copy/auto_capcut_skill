@@ -195,19 +195,50 @@ def main():
     if not drafts_root:
         drafts_root = os.path.abspath("jianying_drafts")
 
-    # 3. 确定剧本脚本路径
-    input_script = args.script
-    if not input_script:
-        if os.path.exists("script.txt"):
-            input_script = "script.txt"
-            
-    # 4. 确定项目名称与归类目录
+    # 3. 确定项目名称与剧本脚本路径 (加强同名防跨项目混淆校验)
     project_name = args.project_name
+    input_script = args.script
     
-    # 4.1. 如果没有指定 project_name，尝试从已有的 script 头部读取
-    if not project_name and input_script and os.path.exists(input_script):
-        project_name = extract_project_name(input_script, "")
-        
+    if not input_script:
+        if project_name:
+            # Case A: 用户显式指定了项目名称，但未指定剧本路径。优先在该项目目录下寻找 script.txt
+            proj_script_path = os.path.join(drafts_root, project_name, "script.txt")
+            if os.path.exists(proj_script_path):
+                input_script = proj_script_path
+            elif os.path.exists("script.txt"):
+                extracted_name = extract_project_name("script.txt", "")
+                if extracted_name == project_name:
+                    input_script = "script.txt"
+        else:
+            # Case B: 用户既没有指定项目名称，也没有指定剧本路径。
+            # 先根据输入视频的基本名推导一个临时的项目名
+            video_base = os.path.splitext(os.path.basename(input_video))[0]
+            video_base_clean = re.sub(r'[\\/:*?"<>|]', '', video_base).replace(" ", "_")
+            derived_name = f"{video_base_clean}_自动剪辑"
+            
+            proj_script_path = os.path.join(drafts_root, derived_name, "script.txt")
+            if os.path.exists(proj_script_path):
+                input_script = proj_script_path
+                project_name = derived_name
+            elif os.path.exists("script.txt"):
+                extracted_name = extract_project_name("script.txt", "")
+                if extracted_name == derived_name:
+                    input_script = "script.txt"
+                    project_name = derived_name
+                elif extracted_name:
+                    # 根目录下的 script.txt 属于其他项目，不能跨视频误用
+                    print(f"[Main] 发现根目录下存在 script.txt，但其项目名称标记为 '{extracted_name}'，与当前推导项目 '{derived_name}' 不匹配，将忽略此脚本并触发大模型导演。")
+                else:
+                    # 根目录下的 script.txt 没有指定项目名，作为兜底可以使用
+                    input_script = "script.txt"
+                    project_name = derived_name
+            else:
+                project_name = derived_name
+    else:
+        # Case C: 用户显式指定了剧本路径。如果未指定项目名称，则尝试从指定的剧本头部读取
+        if not project_name and os.path.exists(input_script):
+            project_name = extract_project_name(input_script, "")
+
     # 4.2. 运行大模型导演生成剧本 (如果剧本不存在)
     cover_prompts = None
     social_media_prompts = None
