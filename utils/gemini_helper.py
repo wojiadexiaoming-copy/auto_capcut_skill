@@ -1,4 +1,5 @@
 import os
+import sys
 import time
 import json
 import google.generativeai as genai
@@ -174,8 +175,61 @@ def generate_script_from_video(video_path, config, output_script_path="script.tx
     # 2. 上传视频文件至 Google API
     print(f"\n[Gemini Director] [Pass 1] 正在上传视频 '{video_path}' 进行多模态动作拆解...")
     try:
-        video_file = genai.upload_file(path=video_path)
-        print(f"[Gemini Director] 视频已上传，等待 Google 服务器处理 (File ID: {video_file.name})...")
+        import io
+        import mimetypes
+        
+        class ProgressFileWrapper(io.IOBase):
+            def __init__(self, filepath):
+                self.file = open(filepath, 'rb')
+                self.total_size = os.path.getsize(filepath)
+                self.bytes_read = 0
+                self.last_reported_pct = -1
+
+            def read(self, size=-1):
+                data = self.file.read(size)
+                if data:
+                    self.bytes_read += len(data)
+                    pct = int((self.bytes_read / self.total_size) * 100)
+                    report_pct = (pct // 10) * 10
+                    if report_pct > self.last_reported_pct:
+                        self.last_reported_pct = report_pct
+                        print(f"[Gemini Director] 视频已上传 {report_pct}%...")
+                        sys.stdout.flush()
+                return data
+
+            def seek(self, offset, whence=0):
+                res = self.file.seek(offset, whence)
+                if whence == 0:
+                    self.bytes_read = offset
+                elif whence == 1:
+                    self.bytes_read += offset
+                elif whence == 2:
+                    self.bytes_read = self.total_size + offset
+                return res
+
+            def tell(self):
+                return self.file.tell()
+
+            def close(self):
+                self.file.close()
+
+            def readable(self):
+                return True
+
+            def seekable(self):
+                return True
+
+        mime_type, _ = mimetypes.guess_type(video_path)
+        if not mime_type:
+            mime_type = "video/mp4"
+
+        wrapper = ProgressFileWrapper(video_path)
+        try:
+            video_file = genai.upload_file(path=wrapper, mime_type=mime_type)
+        finally:
+            wrapper.close()
+
+        print(f"\n[Gemini Director] 视频已上传，等待 Google 服务器处理 (File ID: {video_file.name})...")
         
         # 轮询状态
         while video_file.state.name == "PROCESSING":
@@ -194,10 +248,64 @@ def generate_script_from_video(video_path, config, output_script_path="script.tx
         model = genai.GenerativeModel(model_name=model_name)
         chat = model.start_chat()
         
+        # 3.1 视频分类意图识别 Agent (方案一)
+        print("[Gemini Director] 正在通过前置 Classifier Agent 分析视频类型以加载定制剪辑 Skill...")
+        classify_prompt = """
+        请仔细分析这个视频的内容和画面特征。识别它最符合以下哪一种视频类型，并只返回对应的英文标签：
+        - "TUTORIAL": 实操教程类视频。特征是包含大量的电脑软件操作界面、网页交互、打字输入、鼠标点击等实操过程。
+        - "TALKING_HEAD": 真人口播/Vlog类视频。特征是包含人物出镜说话、快速场景切换或个人叙事。
+        - "PRESENTATION": 幻灯片展示类视频。特征是包含较长时间静止的PPT演示、学术报告或文稿讲解。
+
+        请严格以 JSON 格式返回，只包含 `video_type` 字段，不要有任何 Markdown 或其他说明：
+        {
+          "video_type": "TUTORIAL"
+        }
+        """
+        try:
+            classify_resp = send_message_with_retry(
+                chat,
+                [video_file, classify_prompt],
+                generation_config={"response_mime_type": "application/json"}
+            )
+            classify_obj = json.loads(classify_resp.text.strip())
+            video_type = classify_obj.get("video_type", "TUTORIAL").upper()
+        except Exception as e_class:
+            print(f"[Gemini Director] [警告] 视频分类识别失败: {e_class}，默认使用 TUTORIAL 策略。")
+            video_type = "TUTORIAL"
+        
+        print(f"[Gemini Director] AI 识别该视频属于: {video_type}")
+        
+        # 3.2 拼接定制化剪辑提示词 (方案二)
+        special_rules = ""
+        if video_type == "TUTORIAL":
+            special_rules = """
+            【实操教程专属剪辑准则（最高优先级执行）】：
+            - 鼠标点击、下拉菜单弹出、打字输入等“交互发生的关键帧”，视频分段必须完整保留 100% 速度，严禁在此类操作中快速跳过，确保新手用户能看清每一步点击位置和输入细节。
+            - 遇到网页正在加载或转圈时，设置为 freeze（定格）或 3x 快速播放，绝对不准直接裁剪删除，让观众对操作的响应时间有清晰的心理预期。
+            - 台词文案多使用“第一步、第二步、双击这里、输入网址”等强引导和教学性词汇，口语必须清晰明了，并在每个大动作完成后推荐多预留 1.5 - 3.0 秒 of 画面定格（requires_freeze=true）以供用户跟做。
+            """
+        elif video_type == "TALKING_HEAD":
+            special_rules = """
+            【真人口播/Vlog专属剪辑准则（最高优先级执行）】：
+            - 追求极高信息密度与剪辑节奏。当检测到说话有超过 0.2 秒的语气停顿或无声区，在分段时予以裁剪压缩（Jump Cut）。
+            - 画面模式 mode 优先使用 "avatar"。根据说话段落的主次，在相邻的分段间可以微调画面裁剪比例以制造虚假的“多机位/推拉镜头”效果。
+            - 视频节奏要紧凑、流畅，配音文字作为绝对的剪辑核心。
+            """
+        elif video_type == "PRESENTATION":
+            special_rules = """
+            【幻灯片展示专属剪辑准则（最高优先级执行）】：
+            - 画面静止率高，所以只要 PPT 内容不发生切换，画面请使用定格（requires_freeze=true，mode="freeze"）与配音精准对齐，防止频繁剪辑和跳动对观众视线造成干扰。
+            - 章节标题 (visual_event_title) 必须对应 PPT 的章节或标题名称。
+            - 在 PPT 切换页面的帧附近设置分段边界，并可在相邻分段设置转场。
+            """
+            
+        print("[Gemini Director] 开始第一阶段分析（写台词草稿）...")
+        
         # 第一阶段 Prompt (语速与定格规划)
         prompt_pass1 = f"""
-        你是一个拥有百万粉丝的自媒体科技博主和金牌视频剪辑专家。
-        请仔细观看这段无声的操作录屏视频，识别其中每一个核心操作步骤。
+        请根据上面上传的视频，识别其中每一个核心操作步骤。
+        
+        {special_rules}
         
         【视频物理属性与活动时间轴参考（由本地计算机视觉算法检测提供）】
         - 视频总时长: {video_duration:.2f} 秒
@@ -249,7 +357,7 @@ def generate_script_from_video(video_path, config, output_script_path="script.tx
         
         response1 = send_message_with_retry(
             chat,
-            [video_file, prompt_pass1],
+            prompt_pass1,
             generation_config={"response_mime_type": "application/json"}
         )
         
@@ -421,6 +529,7 @@ def generate_script_from_video(video_path, config, output_script_path="script.tx
                 f.write(f"{narration}\n\n")
                 
         print(f"[Gemini Director] 【双阶段音画闭环】大获成功！项目名: {project_name}，脚本已写入: {output_script_path}")
+        save_chat_history(os.path.dirname(output_script_path), chat)
         return True, project_name, cover_prompts, social_media_prompts
         
     except Exception as e:
@@ -652,3 +761,79 @@ def save_social_prompts_txt(social_prompts, txt_path):
             f.write("\n".join(lines))
     except Exception as e:
         print(f"[Gemini Helper] 写入 social_media_prompts.txt 失败: {e}")
+
+
+def save_chat_history(project_dir, chat):
+    """
+    将 Gemini Chat 会话历史序列化保存至本地项目目录中的 chat_history.json
+    """
+    try:
+        history_data = []
+        for message in chat.history:
+            parts_data = []
+            for part in message.parts:
+                if hasattr(part, "text") and part.text:
+                    parts_data.append({"text": part.text})
+                elif hasattr(part, "file_data") and part.file_data:
+                    parts_data.append({
+                        "file_data": {
+                            "file_uri": part.file_data.file_uri,
+                            "mime_type": part.file_data.mime_type
+                        }
+                    })
+            history_data.append({
+                "role": message.role,
+                "parts": parts_data
+            })
+        
+        history_path = os.path.join(project_dir, "chat_history.json")
+        with open(history_path, "w", encoding="utf-8") as f:
+            json.dump(history_data, f, ensure_ascii=False, indent=2)
+        print(f"[Gemini Helper] 成功将 Chat 历史会话持久化至: {history_path}")
+    except Exception as e:
+        print(f"[Gemini Helper] [警告] 持久化 Chat 历史失败: {e}")
+
+
+def load_chat_history(project_dir, model):
+    """
+    从本地项目目录反序列化并重建带有上下文的 Gemini Chat 会话对象
+    """
+    history_path = os.path.join(project_dir, "chat_history.json")
+    if not os.path.exists(history_path):
+        print(f"[Gemini Helper] 未找到历史会话文件 '{history_path}'，将创建空会话。")
+        return model.start_chat()
+        
+    try:
+        with open(history_path, "r", encoding="utf-8") as f:
+            history_data = json.load(f)
+            
+        reconstructed_history = []
+        for msg in history_data:
+            parts = []
+            for p in msg.get("parts", []):
+                if "text" in p:
+                    parts.append(p["text"])
+                elif "file_data" in p:
+                    fd = p["file_data"]
+                    file_name = fd["file_uri"].split("/")[-1]
+                    try:
+                        file_obj = genai.get_file(file_name)
+                        parts.append(file_obj)
+                    except Exception as e_file:
+                        print(f"[Gemini Helper] [警告] 恢复多模态文件参考失败: {e_file}")
+            
+            if parts:
+                # 使用 content_types.to_contents 自动将 dict 转换成 proto 包装的 Content 对象
+                from google.generativeai.types import content_types
+                parsed_list = content_types.to_contents({
+                    "role": msg["role"],
+                    "parts": parts
+                })
+                reconstructed_history.extend(parsed_list)
+                
+        chat = model.start_chat(history=reconstructed_history)
+        print(f"[Gemini Helper] 成功从本地加载并恢复了历史会话（共 {len(reconstructed_history)} 条消息记录）")
+        return chat
+    except Exception as e:
+        print(f"[Gemini Helper] [警告] 从 {history_path} 重建历史会话失败: {e}，将使用空会话。")
+        return model.start_chat()

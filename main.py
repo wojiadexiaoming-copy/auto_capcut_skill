@@ -1,5 +1,31 @@
 import os
 import sys
+
+def setup_system_proxy():
+    import os
+    import sys
+    if os.environ.get("HTTP_PROXY") or os.environ.get("HTTPS_PROXY") or os.environ.get("http_proxy") or os.environ.get("https_proxy"):
+        return
+    if sys.platform != 'win32':
+        return
+    try:
+        import winreg
+        reg = winreg.ConnectRegistry(None, winreg.HKEY_CURRENT_USER)
+        key = winreg.OpenKey(reg, r"Software\Microsoft\Windows\CurrentVersion\Internet Settings")
+        proxy_enable, _ = winreg.QueryValueEx(key, "ProxyEnable")
+        if proxy_enable:
+            proxy_server, _ = winreg.QueryValueEx(key, "ProxyServer")
+            if proxy_server:
+                proxy_url = proxy_server
+                if not proxy_url.startswith("http://") and not proxy_url.startswith("https://"):
+                    proxy_url = f"http://{proxy_url}"
+                os.environ["HTTP_PROXY"] = proxy_url
+                os.environ["HTTPS_PROXY"] = proxy_url
+                print(f"[Proxy Auto-Config] 已自动检测并应用 Windows 系统代理: {proxy_url}")
+    except Exception:
+        pass
+
+setup_system_proxy()
 import yaml
 import re
 import subprocess

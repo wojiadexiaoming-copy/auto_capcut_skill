@@ -698,6 +698,7 @@
             <div class="panel-right">
                 <div class="tab-buttons">
                     <button class="tab-btn active" onclick="switchTab('tabLog')">💻 实时编译日志</button>
+                    <button class="tab-btn" onclick="switchTab('tabCopilot')">🤖 AI 导演协同修改</button>
                     <button class="tab-btn" onclick="switchTab('tabProjects')">📁 项目成果管理器</button>
                 </div>
 
@@ -708,7 +709,38 @@
                     </div>
                 </div>
 
-                <!-- Tab 2: 项目成果管理器 -->
+                <!-- Tab 2: AI 导演协同修改 -->
+                <div id="tabCopilot" class="tab-pane">
+                    <div class="card" style="padding: 24px; min-height: 480px; display: flex; flex-direction: column; justify-content: space-between;">
+                        <div>
+                            <h3 style="font-size: 1.1rem; font-weight: 600; margin-bottom: 8px; display: flex; justify-content: space-between; align-items: center;">
+                                <span>🤖 AI 导演对话控制台</span>
+                                <span id="copilotActiveProj" style="font-size: 0.8rem; color: #a5b4fc; background: rgba(99, 102, 241, 0.15); padding: 4px 10px; border-radius: 12px;">当前未关联项目</span>
+                            </h3>
+                            <p style="color: var(--text-muted); font-size: 0.82rem; margin-bottom: 16px;">
+                                如果您对已生成的解说词、节奏、定格时间不满意，可以直接在下方输入您的微调指令。AI 导演将智能理解并修改剧本，并自动触发本地 Compile 重新对齐生成。
+                            </p>
+                            
+                            <!-- 对话记录区 -->
+                            <div id="copilotChatHistory" style="min-height: 240px; max-height: 300px; overflow-y: auto; background: rgba(0, 0, 0, 0.35); border: 1px solid var(--border-color); border-radius: 8px; padding: 12px; margin-bottom: 16px; font-size: 0.9rem; line-height: 1.4; display: flex; flex-direction: column; gap: 10px;">
+                                <div style="color: var(--text-muted); text-align: center; margin-top: 80px; font-size: 0.85rem;">
+                                    💬 暂无对话历史。<br>您可以在左侧“一键智能导演剪辑”启动后，或在此处关联项目，向导演发送口头修改意见。
+                                </div>
+                            </div>
+                        </div>
+                        
+                        <!-- 输入反馈区 -->
+                        <div>
+                            <div style="display: flex; gap: 8px;">
+                                <input type="text" id="copilotInput" placeholder="例如：把第三段的台词改短点，多留出3秒定格..." style="flex: 1; background: rgba(0, 0, 0, 0.45); border: 1px solid var(--border-color); border-radius: 8px; padding: 12px; color: var(--text-main); font-family: var(--font-main); font-size: 0.9rem;" onkeydown="if(event.key==='Enter') sendCopilotFeedback()">
+                                <button class="btn" onclick="sendCopilotFeedback()" style="background: linear-gradient(135deg, #6366f1 0%, #ec4899 100%); color: white; padding: 10px 20px; border-radius: 8px; border: none; font-weight: 500; cursor: pointer;">发送指令</button>
+                            </div>
+                            <div id="copilotStatus" style="font-size: 0.8rem; color: #fbbf24; margin-top: 8px; min-height: 18px;"></div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Tab 3: 项目成果管理器 -->
                 <div id="tabProjects" class="tab-pane">
                     <div class="card" style="min-height: 480px; padding: 24px;">
                         <h3 style="font-size: 1.1rem; font-weight: 600; margin-bottom: 16px; display: flex; justify-content: space-between; align-items: center;">
@@ -961,6 +993,11 @@
                             socialBtn = `<button class="btn" onclick="showSocialModal('${project.name}')" style="padding: 6px 12px; font-size: 0.8rem; flex: 1; background: linear-gradient(135deg, #a855f7 0%, #6366f1 100%);">📱 发布文案</button>`;
                         }
 
+                        let copilotBtn = '';
+                        if (project.has_script) {
+                            copilotBtn = `<button class="btn" onclick="associateCopilot('${project.name}')" style="padding: 6px 12px; font-size: 0.8rem; flex: 1; background: rgba(99, 102, 241, 0.2); border-color: rgba(99, 102, 241, 0.4); color: #a5b4fc;">🤖 协同修改</button>`;
+                        }
+
                         card.innerHTML = `
                             <div class="project-meta">
                                 <h4>${project.name}</h4>
@@ -969,6 +1006,7 @@
                             </div>
                             <div class="project-actions" style="gap: 8px; flex-wrap: wrap;">
                                 <button class="btn btn-secondary" onclick="openProjectFolder('${project.folder}')" style="padding: 6px 12px; font-size: 0.8rem; flex: 1;">📂 打开目录</button>
+                                ${copilotBtn}
                                 ${coverBtn}
                                 ${socialBtn}
                             </div>
@@ -1174,6 +1212,100 @@
                 statusBox.innerText = "📋 已成功复制合并后完整文案！";
                 setTimeout(() => { statusBox.innerText = ""; }, 1500);
             }).catch(err => alert("复制失败: " + err));
+        }
+
+        let activeProjectForCopilot = "";
+
+        function associateCopilot(projectName) {
+            activeProjectForCopilot = projectName;
+            document.getElementById('copilotActiveProj').innerText = "当前项目: " + projectName;
+            
+            const chatHistory = document.getElementById('copilotChatHistory');
+            chatHistory.innerHTML = `
+                <div style="background: rgba(99, 102, 241, 0.1); border-left: 3px solid var(--accent-color); padding: 8px 12px; border-radius: 4px; font-size: 0.88rem;">
+                    <strong>🤖 AI 导演：</strong>
+                    您好！我已经载入项目「${projectName}」的历史会话。您可以直接在下方输入微调指令进行人机协同视频重剪。
+                </div>
+            `;
+            
+            switchTab('tabCopilot');
+            document.getElementById('copilotInput').focus();
+        }
+
+        function sendCopilotFeedback() {
+            if (!activeProjectForCopilot) {
+                alert("请先从【项目成果管理器】中选择一个项目，点击【🤖 协同修改】进行关联！");
+                return;
+            }
+            
+            const inputField = document.getElementById('copilotInput');
+            const feedbackText = inputField.value.trim();
+            if (!feedbackText) return;
+            
+            inputField.value = "";
+            
+            const chatHistory = document.getElementById('copilotChatHistory');
+            chatHistory.innerHTML += `
+                <div style="background: rgba(255, 255, 255, 0.05); border-left: 3px solid var(--text-muted); padding: 8px 12px; border-radius: 4px; align-self: flex-end; width: 90%; font-size: 0.88rem;">
+                    <strong>👤 创作者意见：</strong>
+                    ${feedbackText}
+                </div>
+            `;
+            
+            chatHistory.scrollTop = chatHistory.scrollHeight;
+            
+            const statusBox = document.getElementById('copilotStatus');
+            statusBox.style.color = "#fbbf24";
+            statusBox.innerText = "🤖 AI 导演正在理解修改建议并重构剧本中，请稍候...";
+            
+            const videoPath = document.getElementById('videoPath').value;
+            
+            fetch('/api/chat_feedback', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    project_name: activeProjectForCopilot,
+                    feedback: feedbackText,
+                    video_path: videoPath
+                })
+            })
+            .then(res => res.json())
+            .then(data => {
+                if (data.success) {
+                    statusBox.style.color = "var(--success-color)";
+                    statusBox.innerText = "✅ AI 剧本已重构完成！自动重剪流水线已在后台启动。";
+                    
+                    chatHistory.innerHTML += `
+                        <div style="background: rgba(16, 185, 129, 0.1); border-left: 3px solid var(--success-color); padding: 8px 12px; border-radius: 4px; font-size: 0.88rem;">
+                            <strong>🤖 AI 导演：</strong>
+                            修改后的剧本及排版已更新并保存！<br>
+                            <span style="color: var(--success-color)">${data.message}</span>
+                        </div>
+                    `;
+                    
+                    // 切换并开始刷新日志
+                    setTimeout(() => {
+                        switchTab('tabLog');
+                        startLogPolling();
+                    }, 1500);
+                } else {
+                    statusBox.style.color = "#ef4444";
+                    statusBox.innerText = "❌ 协同修改失败！";
+                    
+                    chatHistory.innerHTML += `
+                        <div style="background: rgba(239, 68, 68, 0.1); border-left: 3px solid #ef4444; padding: 8px 12px; border-radius: 4px; font-size: 0.88rem;">
+                            <strong>🤖 AI 导演：</strong>
+                            修改失败，错误信息: ${data.message}
+                        </div>
+                    `;
+                }
+                chatHistory.scrollTop = chatHistory.scrollHeight;
+            })
+            .catch(err => {
+                statusBox.style.color = "#ef4444";
+                statusBox.innerText = "❌ 网络通信出错！";
+                alert("网络请求出错: " + err);
+            });
         }
 
         function saveSocialPrompts() {
