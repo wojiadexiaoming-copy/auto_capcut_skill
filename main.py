@@ -180,6 +180,9 @@ def main():
     parser.add_argument("--project-name", type=str, default="", help="指定项目工程名称")
     parser.add_argument("--config", type=str, default="config.yaml", help="配置文件路径")
     parser.add_argument("--script", type=str, default="", help="旁白剧本路径")
+    parser.add_argument("--video-mode", type=str, default="", help="视频剪辑模式(long/short)")
+    parser.add_argument("--aspect-ratio", type=str, default="", help="输出比例(16:9/9:16)")
+    parser.add_argument("--layout-style", type=str, default="", help="竖屏填充样式(fit_blur/fill/fit_black)")
     args = parser.parse_args()
     
     # 1. 检查录屏视频是否存在
@@ -205,6 +208,19 @@ def main():
         if "avatar" not in config:
             config["avatar"] = {}
         config["avatar"]["path"] = args.avatar
+    if args.video_mode:
+        if "video" not in config:
+            config["video"] = {}
+        config["video"]["mode"] = args.video_mode
+    if args.aspect_ratio:
+        if "video" not in config:
+            config["video"] = {}
+        config["video"]["aspect_ratio"] = args.aspect_ratio
+    if args.layout_style:
+        if "video" not in config:
+            config["video"] = {}
+        config["video"]["layout_style"] = args.layout_style
+
 
     # 2.5 确定剪映草稿存放根目录
     drafts_root = None

@@ -172,6 +172,11 @@ def run_pipeline():
     project_name = data.get("project_name", "").strip()
     mode = data.get("mode", "director") # director: 智能导演+剪辑, compile: 仅执行拼接合成
     
+    # 视频剪裁与比例新配置
+    video_mode = data.get("video_mode", "long").strip()
+    aspect_ratio = data.get("aspect_ratio", "16:9").strip()
+    layout_style = data.get("layout_style", "fit_blur").strip()
+    
     if not video_path or not os.path.exists(video_path):
         return jsonify({"success": False, "message": f"未找到输入视频文件: {video_path}"})
         
@@ -185,6 +190,12 @@ def run_pipeline():
         if "avatar" not in config_data:
             config_data["avatar"] = {}
         config_data["avatar"]["path"] = avatar_path
+        
+    if "video" not in config_data:
+        config_data["video"] = {}
+    config_data["video"]["mode"] = video_mode
+    config_data["video"]["aspect_ratio"] = aspect_ratio
+    config_data["video"]["layout_style"] = layout_style
     save_config(config_data)
     
     # 构造执行命令
@@ -195,6 +206,12 @@ def run_pipeline():
         cmd.extend(["--avatar", avatar_path])
     if project_name:
         cmd.extend(["--project-name", project_name])
+    if video_mode:
+        cmd.extend(["--video-mode", video_mode])
+    if aspect_ratio:
+        cmd.extend(["--aspect-ratio", aspect_ratio])
+    if layout_style:
+        cmd.extend(["--layout-style", layout_style])
         
     # 如果是“仅执行拼接”模式，代表剧本已存在，我们需要确保不触发大模型导演。
     if mode == "compile":
@@ -535,12 +552,20 @@ def chat_feedback_api():
                 "new_project_name": project_name
             })
             
+        config_data = load_config()
+        v_mode = config_data.get("video", {}).get("mode", "long")
+        v_ratio = config_data.get("video", {}).get("aspect_ratio", "16:9")
+        v_layout = config_data.get("video", {}).get("layout_style", "fit_blur")
+
         cmd = [
             sys.executable, "-u",
             "main.py",
             "--video", resolved_video_path,
             "--project-name", project_name,
-            "--script", script_path
+            "--script", script_path,
+            "--video-mode", v_mode,
+            "--aspect-ratio", v_ratio,
+            "--layout-style", v_layout
         ]
         
         thread = threading.Thread(target=run_subprocess_pipeline, args=(cmd,))

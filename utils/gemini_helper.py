@@ -302,58 +302,114 @@ def generate_script_from_video(video_path, config, output_script_path="script.tx
         print("[Gemini Director] 开始第一阶段分析（写台词草稿）...")
         
         # 第一阶段 Prompt (语速与定格规划)
-        prompt_pass1 = f"""
-        请根据上面上传的视频，识别其中每一个核心操作步骤。
-        
-        {special_rules}
-        
-        【视频物理属性与活动时间轴参考（由本地计算机视觉算法检测提供）】
-        - 视频总时长: {video_duration:.2f} 秒
-        - 画面活动时间轴:
-        {intervals_str}
-        
-        请结合上述物理活动时间轴以及你对视频的语义理解，将视频划分为几个逻辑上独立的连续分段。
-        在划分时，请生成：
-        1. 一个简短的章节标题 (visual_event_title)，必须极其简短精炼 (3-6个汉字，如“福利介绍”、“表单填写”、“资格说明”)，用于在底部的章节进度条上展示。
-        2. 一个画面动作详细说明 (visual_event_description)，说明这一段画面里用户具体在操作什么（如“展示项目优势”、“开始输入名字”、“点击提交按钮”）。
-        3. 该片段在视频中精确的起止时间戳 (start_time 和 end_time，格式为 "分:秒" 或 "分分:秒秒")。时间戳必须极其精准，不要包含下一项操作。
-           - 重要提示：请尽量将分段边界（start_time 和 end_time）贴合上述物理活动时间轴中的“画面有操作/运动”与“画面静止/悬停”区间边界，不要跨越完全不相关的运动区。
-        4. 计算该动作在视频中的实际时长 (action_duration_seconds)。
-        5. 针对该片段写一段通俗易懂、口语化的解说配音台词草稿 (script_draft)。
-           - 重要限制：台词字数必须与动作的实际时长匹配！普通人说话速度大约为每秒 4.5 个汉字。
-           - 例如，若动作时长为 5 秒，则台词应在 20 到 25 字之间。
-           - 如果有重要信息需要多花时间讲解（台词字数超出），请让台词字数保持合适，并说明在动作结束后需要“定格画面/停留查看”。
-        6. 定格展示模式 (mode)，包含以下三种选项之一：
-           - "avatar" (头像占位模式)：适用于纯口播引入、总结或口头描述段。
-           - "typewriter" (打字机模式)：适用于纯理论概念、开发背景讲解等需要像打字机一样逐字显示文字以突出重点的非实操画面段。
-           - "freeze" (网页定格模式)：适用于演示网页实操、表单输入、菜单详情等需要观众阅读屏幕细节的实操场景。
-           - 避频原则：严禁在相邻分段频繁跳切人像与网页，人像通常仅在视频首尾使用。
-           - 原视频静止原则：若该片段在录屏中本身就是静止的，使用 freeze。
+        video_mode = config.get("video", {}).get("mode", "long")
+        if video_mode == "short":
+            prompt_pass1 = f"""
+            【短视频极速剪辑任务（核心目标：20秒以内吸睛短视频，适用于抖音/竖屏）】
+            请分析上述视频，提取出能够引起用户极大兴趣的关键亮点与最终结果。
+            
+            【特别指示 - 极速短视频剪辑规则（最高优先级执行）】：
+            1. 不要详细介绍任何步骤或具体的配置实现过程（即剔除点击、输入、等待等过程细节）。
+            2. 剧本结构必须为：[前3秒：Hook吸睛引导说出痛点/目标] -> [中间10-12秒：直接展示最终成功的成品/结果高光画面] -> [后3秒：引导说明与结尾]。
+            3. 所有片段的台词时长（实际朗读时长）加起来**绝对不能超过 15 秒**（台词总字数限制在 60-70 个字以内）。
+            4. 只能将视频分成最多 2-3 个分段：
+               - 第一段：开头，用于说 Hook（展示开始画面，通常使用 mode="avatar" 或 "freeze"）。
+               - 第二段：结尾，用于说 Result（直接切片展示原视频最后成功的那几秒高光画面，使用 mode="freeze" 或 "typewriter"）。
+               - 第三段（可选）：简短过渡或效果展示。
+            5. 不要输出任何没有动作的过程分段。
+            
+            【视频物理属性与活动时间轴参考】
+            - 视频总时长: {video_duration:.2f} 秒
+            - 画面活动时间轴:
+            {intervals_str}
+            
+            请严格以 JSON 数组格式返回结果，禁止输出任何其他 Markdown 标签或多余话语。JSON 数组每一项必须包含以下字段：
+            - visual_event_title: 章节简短标题 (3-6个汉字)
+            - visual_event_description: 画面动作说明
+            - start_time: 开始时间
+            - end_time: 结束时间
+            - action_duration_seconds: 动作持续秒数
+            - script_draft: 解说词草稿
+            - requires_freeze: 是否需要在动作结束后定格画面以留出讲解时间 (boolean)
+            - mode: 展示模式 ("avatar"、"freeze" 或 "typewriter")
+            
+            示例输出格式：
+            [
+              {{
+                "visual_event_title": "吸睛痛点",
+                "visual_event_description": "展示痛点或操作意图",
+                "start_time": "0:00",
+                "end_time": "0:03",
+                "action_duration_seconds": 3,
+                "script_draft": "你还在为手工剪视频发愁吗？今天我教你一秒自动出片！",
+                "requires_freeze": false,
+                "mode": "avatar"
+              }},
+              {{
+                "visual_event_title": "效果展示",
+                "visual_event_description": "直接跳转展示最终生成的精彩短片画面",
+                "start_time": "0:15",
+                "end_time": "0:25",
+                "action_duration_seconds": 10,
+                "script_draft": "看，这就是一键自动剪好的效果，精美的模糊背景和字幕全部自动对齐！赶快试试吧！",
+                "requires_freeze": false,
+                "mode": "freeze"
+              }}
+            ]
+            """
+        else:
+            prompt_pass1 = f"""
+            请根据上面上传的视频，识别其中每一个核心操作步骤。
+            
+            {special_rules}
+            
+            【视频物理属性与活动时间轴参考（由本地计算机视觉算法检测提供）】
+            - 视频总时长: {video_duration:.2f} 秒
+            - 画面活动时间轴:
+            {intervals_str}
+            
+            请结合上述物理活动时间轴以及你对视频的语义理解，将视频划分为几个逻辑上独立的连续分段。
+            在划分时，请生成：
+            1. 一个简短的章节标题 (visual_event_title)，必须极其简短精炼 (3-6个汉字，如“福利介绍”、“表单填写”、“资格说明”)，用于在底部的章节进度条上展示。
+            2. 一个画面动作详细说明 (visual_event_description)，说明这一段画面里用户具体在操作什么（如“展示项目优势”、“开始输入名字”、“点击提交按钮”）。
+            3. 该片段在视频中精确的起止时间戳 (start_time 和 end_time，格式为 "分:秒" 或 "分分:秒秒")。时间戳必须极其精准，不要包含下一项操作。
+               - 重要提示：请尽量将分段边界（start_time 和 end_time）贴合上述物理活动时间轴中的“画面有操作/运动”与“画面静止/悬停”区间边界，不要跨越完全不相关的运动区。
+            4. 计算该动作在视频中的实际时长 (action_duration_seconds)。
+            5. 针对该片段写一段通俗易懂、口语化的解说配音台词草稿 (script_draft)。
+               - 重要限制：台词字数必须与动作的实际时长匹配！普通人说话速度大约为每秒 4.5 个汉字。
+               - 例如，若动作时长为 5 秒，则台词应在 20 到 25 字之间。
+               - 如果有重要信息需要多花时间讲解（台词字数超出），请让台词字数保持合适，并说明在动作结束后需要“定格画面/停留查看”。
+            6. 定格展示模式 (mode)，包含以下三种选项之一：
+               - "avatar" (头像占位模式)：适用于纯口播引入、总结或口头描述段。
+               - "typewriter" (打字机模式)：适用于纯理论概念、开发背景讲解等需要像打字机一样逐字显示文字以突出重点的非实操画面段。
+               - "freeze" (网页定格模式)：适用于演示网页实操、表单输入、菜单详情等需要观众阅读屏幕细节的实操场景。
+               - 避频原则：严禁在相邻分段频繁跳切人像与网页，人像通常仅在视频首尾使用。
+               - 原视频静止原则：若该片段在录屏中本身就是静止的，使用 freeze。
 
-        请严格以 JSON 数组格式返回结果，禁止输出任何其他 Markdown 标签或多余话语。JSON 数组每一项必须包含以下字段：
-        - visual_event_title: 章节简短标题 (3-6个汉字)
-        - visual_event_description: 画面动作说明
-        - start_time: 开始时间
-        - end_time: 结束时间
-        - action_duration_seconds: 动作持续秒数
-        - script_draft: 解说词草稿
-        - requires_freeze: 是否需要在动作结束后定格画面以留出讲解时间 (boolean)
-        - mode: 展示模式 ("avatar"、"freeze" 或 "typewriter")
+            请严格以 JSON 数组格式返回结果，禁止输出任何其他 Markdown 标签或多余话语。JSON 数组每一项必须包含以下字段：
+            - visual_event_title: 章节简短标题 (3-6个汉字)
+            - visual_event_description: 画面动作说明
+            - start_time: 开始时间
+            - end_time: 结束时间
+            - action_duration_seconds: 动作持续秒数
+            - script_draft: 解说词草稿
+            - requires_freeze: 是否需要在动作结束后定格画面以留出讲解时间 (boolean)
+            - mode: 展示模式 ("avatar"、"freeze" 或 "typewriter")
 
-        示例输出格式：
-        [
-          {{
-            "visual_event_title": "福利介绍",
-            "visual_event_description": "展示Codex项目首页及ChatGPT免费福利",
-            "start_time": "0:00",
-            "end_time": "0:08",
-            "action_duration_seconds": 8,
-            "script_draft": "大家看这里，如果你正在维护开源项目，OpenAI 给你准备了一个超级大礼包！",
-            "requires_freeze": false,
-            "mode": "freeze"
-          }}
-        ]
-        """
+            示例输出格式：
+            [
+              {{
+                "visual_event_title": "福利介绍",
+                "visual_event_description": "展示Codex项目首页及ChatGPT免费福利",
+                "start_time": "0:00",
+                "end_time": "0:08",
+                "action_duration_seconds": 8,
+                "script_draft": "大家看这里，如果你正在维护开源项目，OpenAI 给你准备了一个超级大礼包！",
+                "requires_freeze": false,
+                "mode": "freeze"
+              }}
+            ]
+            """
         
         response1 = send_message_with_retry(
             chat,

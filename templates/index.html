@@ -179,6 +179,31 @@
                         </div>
                         <p class="text-[11px] text-on-surface-variant mt-xs">如果指定实际剪映草稿文件夹，生成后剪映会直接列出该项目，无需手动复制拷贝。</p>
                     </div>
+                    <!-- 视频类型与画面尺寸配置 -->
+                    <div class="grid grid-cols-2 gap-sm">
+                        <div>
+                            <label class="block font-label-md text-label-md text-on-surface-variant mb-xs">视频剪辑类型</label>
+                            <select id="videoMode" class="w-full bg-white border border-outline-variant rounded focus:border-primary focus:ring-0 px-sm py-sm font-body-md text-body-md text-on-surface" onchange="toggleLayoutStyle()">
+                                <option value="long">长视频教程</option>
+                                <option value="short">吸睛短视频 (&lt; 20秒)</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label class="block font-label-md text-label-md text-on-surface-variant mb-xs">输出画面比例</label>
+                            <select id="aspectRatio" class="w-full bg-white border border-outline-variant rounded focus:border-primary focus:ring-0 px-sm py-sm font-body-md text-body-md text-on-surface" onchange="toggleLayoutStyle()">
+                                <option value="16:9">16:9 横屏</option>
+                                <option value="9:16">9:16 竖屏</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div id="layoutStyleContainer" style="display: none;">
+                        <label class="block font-label-md text-label-md text-on-surface-variant mb-xs">竖屏背景填充样式</label>
+                        <select id="layoutStyle" class="w-full bg-white border border-outline-variant rounded focus:border-primary focus:ring-0 px-sm py-sm font-body-md text-body-md text-on-surface">
+                            <option value="fit_blur">模糊背景填充 (推荐)</option>
+                            <option value="fill">居中裁剪放大</option>
+                            <option value="fit_black">极简黑边底</option>
+                        </select>
+                    </div>
                 </div>
             </section>
             
@@ -518,6 +543,16 @@
     let activeProjectForCover = "";
     let activeProjectForCopilot = "";
 
+    function toggleLayoutStyle() {
+        const ar = document.getElementById('aspectRatio').value;
+        const container = document.getElementById('layoutStyleContainer');
+        if (ar === '9:16') {
+            container.style.display = 'block';
+        } else {
+            container.style.display = 'none';
+        }
+    }
+
     // 页面初始化：读取配置文件，加载项目列表
     window.addEventListener('DOMContentLoaded', () => {
         loadConfig();
@@ -565,6 +600,12 @@
                 const sub = config.subtitle || {};
                 document.getElementById('subStyle').value = sub.style || 'stroke';
                 document.getElementById('subSize').value = sub.font_size || 32;
+
+                const videoConf = config.video || {};
+                document.getElementById('videoMode').value = videoConf.mode || 'long';
+                document.getElementById('aspectRatio').value = videoConf.aspect_ratio || '16:9';
+                document.getElementById('layoutStyle').value = videoConf.layout_style || 'fit_blur';
+                toggleLayoutStyle();
 
                 document.getElementById('voiceVoice').value = config.voice || 'zh-CN-YunxiNeural';
                 document.getElementById('vcEnabled').checked = (config.voice_cloning || {}).enabled !== false;
@@ -614,6 +655,11 @@
         
         if (!config.jianying) config.jianying = {};
         config.jianying.drafts_root = document.getElementById('jyDraftsRoot').value.trim();
+        
+        if (!config.video) config.video = {};
+        config.video.mode = document.getElementById('videoMode').value;
+        config.video.aspect_ratio = document.getElementById('aspectRatio').value;
+        config.video.layout_style = document.getElementById('layoutStyle').value;
         
         return config;
     }
@@ -700,6 +746,10 @@
         .then(saveRes => {
             if (saveRes.success) {
                 // 配置保存成功后启动命令
+                const videoMode = document.getElementById('videoMode').value;
+                const aspectRatio = document.getElementById('aspectRatio').value;
+                const layoutStyle = document.getElementById('layoutStyle').value;
+
                 fetch('/api/run', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
@@ -708,7 +758,10 @@
                         bgm: bgm,
                         avatar: avatar,
                         project_name: projectName,
-                        mode: mode
+                        mode: mode,
+                        video_mode: videoMode,
+                        aspect_ratio: aspectRatio,
+                        layout_style: layoutStyle
                     })
                 })
                 .then(res => res.json())

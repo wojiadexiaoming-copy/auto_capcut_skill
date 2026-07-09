@@ -73,6 +73,17 @@ def replace_paths_in_draft(project_dir, config):
                     print(f"  [Jianying Draft] [警告] 替换文件 {file_path} 时出错: {e}")
     print("[Jianying Draft] 跨设备物理路径映射处理完成。")
 
+def apply_layout_style_to_segment(video_seg, aspect_ratio, layout_style):
+    if aspect_ratio == "9:16":
+        if layout_style == "fill":
+            video_seg.clip_settings.scale_x = 3.16
+            video_seg.clip_settings.scale_y = 3.16
+        elif layout_style == "fit_blur":
+            try:
+                video_seg.add_background_filling(fill_type="blur", blur=0.375)
+            except Exception as e_bg:
+                print(f"  [Jianying Draft] [警告] 无法添加模糊背景填充: {e_bg}")
+
 def create_jianying_project(segments, video_path, srt_path, bgm_path, bgm_volume, project_name="自动剪辑草稿", config=None, green_pb_path=None):
     """
     根据自动剪辑流程中的分段和素材，直接输出一个剪映专业版工程草稿。
@@ -97,6 +108,16 @@ def create_jianying_project(segments, video_path, srt_path, bgm_path, bgm_volume
 
     os.makedirs(drafts_root, exist_ok=True)
     
+    # 读取视频比例及布局设置
+    video_config = config.get("video", {}) if config else {}
+    aspect_ratio = video_config.get("aspect_ratio", "16:9")
+    layout_style = video_config.get("layout_style", "fit_blur")
+    
+    if aspect_ratio == "9:16":
+        width, height = 1080, 1920
+    else:
+        width, height = 1920, 1080
+    
     # 2. 准备草稿文件夹，通过临时重命名避开 pyJianYingDraft 的直接删除，并保留已有素材与成品文件
     project_dir = os.path.join(drafts_root, project_name)
     temp_backup_dir = project_dir + "_temp_backup"
@@ -114,7 +135,7 @@ def create_jianying_project(segments, video_path, srt_path, bgm_path, bgm_volume
             
     # 3. 初始化 DraftFolder 并创建草稿 (设置 allow_replace=True 清理可能存在的残留文件夹)
     folder = draft.DraftFolder(drafts_root)
-    script = folder.create_draft(project_name, width=1920, height=1080, allow_replace=True)
+    script = folder.create_draft(project_name, width=width, height=height, allow_replace=True)
     
     # 3.2. 如果有备份，将旧文件移动回来，与新建的草稿文件进行无缝合并
     if os.path.exists(temp_backup_dir):
@@ -299,6 +320,7 @@ def create_jianying_project(segments, video_path, srt_path, bgm_path, bgm_volume
                     except Exception as e_trans:
                         print(f"  [Jianying Draft] [警告] 添加转场 '{trans_name}' 失败: {e_trans}")
                         
+            apply_layout_style_to_segment(video_seg_action, aspect_ratio, layout_style)
             script.add_segment(video_seg_action, "VideoTrack")
             
             # 肖像占位段/定格段
@@ -310,6 +332,7 @@ def create_jianying_project(segments, video_path, srt_path, bgm_path, bgm_volume
                     source_timerange=draft.trange(0, freeze_dur_us),
                     speed=1.0
                 )
+                apply_layout_style_to_segment(video_seg_freeze, aspect_ratio, layout_style)
                 script.add_segment(video_seg_freeze, "VideoTrack")
             else:
                 offset_us = min(40000, src_dur_us // 2)
@@ -321,6 +344,7 @@ def create_jianying_project(segments, video_path, srt_path, bgm_path, bgm_volume
                     source_timerange=tr_source_freeze,
                     speed=speed_freeze
                 )
+                apply_layout_style_to_segment(video_seg_freeze, aspect_ratio, layout_style)
                 script.add_segment(video_seg_freeze, "VideoTrack")
         else:
             # 正常拉伸
@@ -349,6 +373,7 @@ def create_jianying_project(segments, video_path, srt_path, bgm_path, bgm_volume
                     except Exception as e_trans:
                         print(f"  [Jianying Draft] [警告] 添加转场 '{trans_name}' 失败: {e_trans}")
                         
+            apply_layout_style_to_segment(video_seg, aspect_ratio, layout_style)
             script.add_segment(video_seg, "VideoTrack")
             
         # A.1 动态添加分段画面特效
