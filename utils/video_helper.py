@@ -6,6 +6,45 @@ from PIL import Image, ImageDraw, ImageFont
 import imageio_ffmpeg as gp
 import subprocess
 
+def format_frame_9_16(frame, target_w=1080, target_h=1920, layout_style="fit_blur"):
+    h, w = frame.shape[:2]
+    
+    # 1. 前景按比例缩放，宽度贴合 target_w
+    scale_fit = target_w / w
+    nw_fit = target_w
+    nh_fit = int(h * scale_fit)
+    frame_fit = cv2.resize(frame, (nw_fit, nh_fit), interpolation=cv2.INTER_AREA)
+    
+    y_offset = (target_h - nh_fit) // 2
+    
+    if layout_style == "fill":
+        # 2. 居中裁剪放大填充整个竖屏
+        scale_fill = target_h / h
+        nh_fill = target_h
+        nw_fill = int(w * scale_fill)
+        frame_fill = cv2.resize(frame, (nw_fill, nh_fill), interpolation=cv2.INTER_AREA)
+        x_offset = (nw_fill - target_w) // 2
+        return frame_fill[:, x_offset:x_offset+target_w]
+        
+    elif layout_style == "fit_blur":
+        # 3. 虚化背景 + 前景居中
+        scale_bg = target_h / h
+        nh_bg = target_h
+        nw_bg = int(w * scale_bg)
+        frame_bg = cv2.resize(frame, (nw_bg, nh_bg), interpolation=cv2.INTER_AREA)
+        x_offset = (nw_bg - target_w) // 2
+        bg_cropped = frame_bg[:, x_offset:x_offset+target_w]
+        bg_blurred = cv2.GaussianBlur(bg_cropped, (51, 51), 0)
+        
+        # 将前景贴在虚化背景中心
+        bg_blurred[y_offset:y_offset+nh_fit, 0:target_w] = frame_fit
+        return bg_blurred
+        
+    else: # fit_black
+        canvas = np.zeros((target_h, target_w, 3), dtype=np.uint8)
+        canvas[y_offset:y_offset+nh_fit, 0:target_w] = frame_fit
+        return canvas
+
 def parse_time(time_str):
     """
     解析 SRT 中的时间戳 (格式: 00:00:01,234) 并返回秒数
@@ -460,10 +499,18 @@ def process_video_segment(input_video_path, start_time, end_time, srt_path, targ
     # 解析该片段生成的字幕文件
     subtitles = parse_srt(srt_path)
     
+    video_config = config.get("video", {}) if config else {}
+    aspect_ratio = video_config.get("aspect_ratio", "16:9")
+    layout_style = video_config.get("layout_style", "fit_blur")
+    
+    is_9_16 = (aspect_ratio == "9:16")
+    out_w, out_h = (1080, 1920) if is_9_16 else (width, height)
+    draw_w, draw_h = out_w, out_h
+    
     # 创建片段的视频写入器
     output_total_frames = int(target_duration * fps)
     fourcc = cv2.VideoWriter_fourcc(*'mp4v')
-    writer = cv2.VideoWriter(output_video_path, fourcc, fps, (width, height))
+    writer = cv2.VideoWriter(output_video_path, fourcc, fps, (out_w, out_h))
     
     sub_config = config.get("subtitle", {})
     sub_style = sub_config.get("style", "stroke")
@@ -491,20 +538,20 @@ def process_video_segment(input_video_path, start_time, end_time, srt_path, targ
                         img = cv2.imdecode(np.fromfile(avatar_path, dtype=np.uint8), cv2.IMREAD_COLOR)
                         if img is not None:
                             h_img, w_img = img.shape[:2]
-                            scale = min(width / w_img, height / h_img)
+                            scale = min(out_w / w_img, out_h / h_img)
                             nw = int(w_img * scale)
                             nh = int(h_img * scale)
                             img_resized = cv2.resize(img, (nw, nh), interpolation=cv2.INTER_AREA)
                             
-                            avatar_frame = np.zeros((height, width, 3), dtype=np.uint8)
-                            x_offset = (width - nw) // 2
-                            y_offset = (height - nh) // 2
+                            avatar_frame = np.zeros((out_h, out_w, 3), dtype=np.uint8)
+                            x_offset = (out_w - nw) // 2
+                            y_offset = (out_h - nh) // 2
                             avatar_frame[y_offset:y_offset+nh, x_offset:x_offset+nw] = img_resized
                     except Exception as e_img:
                         print(f"   [Video Helper] [警告] 读取或缩放占位图 {avatar_path} 失败: {e_img}")
                         
             if avatar_frame is None:
-                fallback_img = Image.new("RGB", (width, height), (30, 30, 30))
+                fallback_img = Image.new("RGB", (out_w, out_h), (30, 30, 30))
                 draw = ImageDraw.Draw(fallback_img)
                 font_path = get_system_font()
                 font_fallback = ImageFont.truetype(font_path, 40) if font_path else ImageFont.load_default()
@@ -512,17 +559,17 @@ def process_video_segment(input_video_path, start_time, end_time, srt_path, targ
                 bbox = draw.textbbox((0, 0), text_str, font=font_fallback)
                 tw = bbox[2] - bbox[0]
                 th = bbox[3] - bbox[1]
-                draw.text(((width - tw) // 2, (height - th) // 2), text_str, font=font_fallback, fill=(200, 200, 200))
+                draw.text(((out_w - tw) // 2, (out_h - th) // 2), text_str, font=font_fallback, fill=(200, 200, 200))
                 avatar_frame = cv2.cvtColor(np.array(fallback_img), cv2.COLOR_RGB2BGR)
         elif freeze_mode == "typewriter":
             # 打字机模式使用高质感深色渐变背景
-            fallback_img = Image.new("RGB", (width, height), (15, 18, 25))
+            fallback_img = Image.new("RGB", (out_w, out_h), (15, 18, 25))
             draw = ImageDraw.Draw(fallback_img)
             # 绘制极细的网格线增加科技感
-            for x in range(0, width, 80):
-                draw.line([(x, 0), (x, height)], fill=(25, 30, 42), width=1)
-            for y in range(0, height, 80):
-                draw.line([(0, y), (width, y)], fill=(25, 30, 42), width=1)
+            for x in range(0, out_w, 80):
+                draw.line([(x, 0), (x, out_h)], fill=(25, 30, 42), width=1)
+            for y in range(0, out_h, 80):
+                draw.line([(0, y), (out_w, y)], fill=(25, 30, 42), width=1)
             avatar_frame = cv2.cvtColor(np.array(fallback_img), cv2.COLOR_RGB2BGR)
 
     # 计算画面动作帧输出数和定格帧输出数
@@ -552,6 +599,10 @@ def process_video_segment(input_video_path, start_time, end_time, srt_path, targ
                 target_input_idx = max(0, min(target_input_idx, total_input_frames - 1))
                 frame_to_draw = raw_frames[target_input_idx].copy()
         
+        # 如果是 9:16 且读取的是 16:9 横屏帧，则进行排版转换
+        if is_9_16 and frame_to_draw.shape[1] != out_w:
+            frame_to_draw = format_frame_9_16(frame_to_draw, out_w, out_h, layout_style)
+            
         # 字幕与打字机效果处理
         if freeze_mode == "typewriter" and full_narration:
             # 渲染打字机动效
@@ -576,11 +627,11 @@ def process_video_segment(input_video_path, start_time, end_time, srt_path, targ
             for i in range(0, len(text_to_draw), words_per_line):
                 lines_arr.append(text_to_draw[i:i+words_per_line])
             
-            start_y = height // 3
+            start_y = draw_h // 3
             for line_idx, line_str in enumerate(lines_arr):
                 bbox = draw.textbbox((0, 0), line_str, font=font_tw)
                 tw = bbox[2] - bbox[0]
-                tx = (width - tw) // 2
+                tx = (draw_w - tw) // 2
                 ty = start_y + line_idx * 55
                 draw.text((tx, ty), line_str, font=font_tw, fill=(230, 240, 255))
                 
@@ -602,8 +653,8 @@ def process_video_segment(input_video_path, start_time, end_time, srt_path, targ
                     text_bbox = draw.textbbox((0, 0), active_subtitle, font=font)
                     tw = text_bbox[2] - text_bbox[0]
                     th = text_bbox[3] - text_bbox[1]
-                    tx = (width - tw) // 2
-                    ty = height - 15 - bottom_margin - th
+                    tx = (draw_w - tw) // 2
+                    ty = draw_h - 15 - bottom_margin - th
                     
                     bgr_stroke = sub_config.get("stroke_color", [0, 0, 0])
                     rgb_stroke = (bgr_stroke[2], bgr_stroke[1], bgr_stroke[0])
@@ -620,14 +671,14 @@ def process_video_segment(input_video_path, start_time, end_time, srt_path, targ
                     text_bbox = draw_overlay.textbbox((0, 0), active_subtitle, font=font)
                     tw = text_bbox[2] - text_bbox[0]
                     th = text_bbox[3] - text_bbox[1]
-                    tx = (width - tw) // 2
-                    ty = height - 15 - bottom_margin - th
+                    tx = (draw_w - tw) // 2
+                    ty = draw_h - 15 - bottom_margin - th
                     
                     pad_x, pad_y = 16, 8
                     box_x1 = max(0, tx - pad_x)
                     box_y1 = max(0, ty - pad_y)
-                    box_x2 = min(width, tx + tw + pad_x)
-                    box_y2 = min(height, ty + th + pad_y + 4)
+                    box_x2 = min(draw_w, tx + tw + pad_x)
+                    box_y2 = min(draw_h, ty + th + pad_y + 4)
                     
                     # 绘制圆角胶囊
                     draw_overlay.rounded_rectangle([box_x1, box_y1, box_x2, box_y2], radius=15, fill=rgba_bg_color)
@@ -645,8 +696,8 @@ def process_video_segment(input_video_path, start_time, end_time, srt_path, targ
                     text_bbox = draw_overlay.textbbox((0, 0), active_subtitle, font=font)
                     tw = text_bbox[2] - text_bbox[0]
                     th = text_bbox[3] - text_bbox[1]
-                    tx = (width - tw) // 2
-                    ty = height - 15 - bottom_margin - th
+                    tx = (draw_w - tw) // 2
+                    ty = draw_h - 15 - bottom_margin - th
                     
                     pad_x, pad_y = 12, 6
                     box_x1 = max(0, tx - pad_x)
@@ -938,9 +989,17 @@ def process_video(input_video_path, srt_path, audio_path, config, output_video_p
     if fps <= 0:
         fps = 30.0
         
+    video_config = config.get("video", {}) if config else {}
+    aspect_ratio = video_config.get("aspect_ratio", "16:9")
+    layout_style = video_config.get("layout_style", "fit_blur")
+    
+    is_9_16 = (aspect_ratio == "9:16")
+    out_w, out_h = (1080, 1920) if is_9_16 else (width, height)
+    draw_w, draw_h = out_w, out_h
+        
     output_total_frames = int(target_duration * fps)
     fourcc = cv2.VideoWriter_fourcc(*'mp4v')
-    writer = cv2.VideoWriter(output_video_path, fourcc, fps, (width, height))
+    writer = cv2.VideoWriter(output_video_path, fourcc, fps, (out_w, out_h))
     
     subtitles = parse_srt(srt_path)
     sub_config = config.get("subtitle", {})
@@ -978,10 +1037,14 @@ def process_video(input_video_path, srt_path, audio_path, config, output_video_p
             
         frame_to_draw = last_read_frame.copy()
         
+        # 如果是 9:16 且读取的是 16:9 横屏帧，则进行排版转换
+        if is_9_16 and frame_to_draw.shape[1] != out_w:
+            frame_to_draw = format_frame_9_16(frame_to_draw, out_w, out_h, layout_style)
+            
         if pb_enabled:
             progress_ratio = min(t / target_duration, 1.0)
-            bar_width = int(width * progress_ratio)
-            cv2.rectangle(frame_to_draw, (0, height - pb_height), (bar_width, height), pb_color, -1)
+            bar_width = int(draw_w * progress_ratio)
+            cv2.rectangle(frame_to_draw, (0, draw_h - pb_height), (bar_width, draw_h), pb_color, -1)
             
         active_subtitle = None
         for sub in subtitles:
@@ -998,14 +1061,14 @@ def process_video(input_video_path, srt_path, audio_path, config, output_video_p
             tw = text_bbox[2] - text_bbox[0]
             th = text_bbox[3] - text_bbox[1]
             
-            tx = (width - tw) // 2
-            ty = height - pb_height - bottom_margin - th
+            tx = (draw_w - tw) // 2
+            ty = draw_h - pb_height - bottom_margin - th
             
             pad_x, pad_y = 12, 6
             box_x1 = max(0, tx - pad_x)
             box_y1 = max(0, ty - pad_y)
-            box_x2 = min(width, tx + tw + pad_x)
-            box_y2 = min(height, ty + th + pad_y + 4)
+            box_x2 = min(draw_w, tx + tw + pad_x)
+            box_y2 = min(draw_h, ty + th + pad_y + 4)
             
             draw_overlay.rectangle([box_x1, box_y1, box_x2, box_y2], fill=rgba_bg_color)
             pil_img = Image.alpha_composite(pil_img, overlay)
