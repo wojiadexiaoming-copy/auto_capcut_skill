@@ -33,7 +33,14 @@ import subprocess
 import webbrowser
 from flask import Flask, render_template, jsonify, request
 
-app = Flask(__name__, template_folder="templates")
+def get_resource_path(relative_path):
+    """ 获取打包后资源的绝对路径 """
+    if getattr(sys, 'frozen', False):
+        base_path = getattr(sys, '_MEIPASS', os.path.dirname(sys.executable))
+        return os.path.join(base_path, relative_path)
+    return os.path.abspath(relative_path)
+
+app = Flask(__name__, template_folder=get_resource_path("templates"))
 
 # 屏蔽 Werkzeug 烦人的 HTTP 请求轮询日志，保持终端控制台清爽
 import logging
@@ -48,9 +55,26 @@ log_lock = threading.Lock()
 def load_config():
     config_path = "config.yaml"
     if not os.path.exists(config_path):
+        # 如果当前工作目录下没有 config.yaml，尝试从打包后的只读目录中复制一份模板
+        import shutil
+        default_config = get_resource_path("config.yaml")
+        if os.path.exists(default_config):
+            try:
+                shutil.copy(default_config, config_path)
+                print(f"[Web Config] 已成功自动初始化当前工作目录下的 config.yaml 配置文件。")
+            except Exception as e:
+                print(f"[Web Config] [警告] 自动初始化 config.yaml 失败: {e}")
+        else:
+            return {}
+    
+    if not os.path.exists(config_path):
         return {}
+        
     with open(config_path, "r", encoding="utf-8") as f:
-        return yaml.safe_load(f)
+        try:
+            return yaml.safe_load(f) or {}
+        except Exception:
+            return {}
 
 def save_config(config_data):
     config_path = "config.yaml"
@@ -199,7 +223,12 @@ def run_pipeline():
     save_config(config_data)
     
     # 构造执行命令
-    cmd = [sys.executable, "-u", "main.py", "--video", video_path]
+    if getattr(sys, 'frozen', False):
+        exe_dir = os.path.dirname(sys.executable)
+        main_path = os.path.join(exe_dir, "main.exe")
+        cmd = [main_path, "--video", video_path]
+    else:
+        cmd = [sys.executable, "-u", "main.py", "--video", video_path]
     if bgm_path:
         cmd.extend(["--bgm", bgm_path])
     if avatar_path:
@@ -562,16 +591,29 @@ def chat_feedback_api():
         v_ratio = config_data.get("video", {}).get("aspect_ratio", "16:9")
         v_layout = config_data.get("video", {}).get("layout_style", "fit_blur")
 
-        cmd = [
-            sys.executable, "-u",
-            "main.py",
-            "--video", resolved_video_path,
-            "--project-name", project_name,
-            "--script", script_path,
-            "--video-mode", v_mode,
-            "--aspect-ratio", v_ratio,
-            "--layout-style", v_layout
-        ]
+        if getattr(sys, 'frozen', False):
+            exe_dir = os.path.dirname(sys.executable)
+            main_path = os.path.join(exe_dir, "main.exe")
+            cmd = [
+                main_path,
+                "--video", resolved_video_path,
+                "--project-name", project_name,
+                "--script", script_path,
+                "--video-mode", v_mode,
+                "--aspect-ratio", v_ratio,
+                "--layout-style", v_layout
+            ]
+        else:
+            cmd = [
+                sys.executable, "-u",
+                "main.py",
+                "--video", resolved_video_path,
+                "--project-name", project_name,
+                "--script", script_path,
+                "--video-mode", v_mode,
+                "--aspect-ratio", v_ratio,
+                "--layout-style", v_layout
+            ]
         
         thread = threading.Thread(target=run_subprocess_pipeline, args=(cmd,))
         thread.start()
