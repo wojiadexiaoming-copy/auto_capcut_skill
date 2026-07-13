@@ -57,11 +57,11 @@ def load_config():
     if not os.path.exists(config_path):
         # 如果当前工作目录下没有 config.yaml，尝试从打包后的只读目录中复制一份模板
         import shutil
-        default_config = get_resource_path("config.yaml")
+        default_config = get_resource_path("config.template.yaml")
         if os.path.exists(default_config):
             try:
                 shutil.copy(default_config, config_path)
-                print(f"[Web Config] 已成功自动初始化当前工作目录下的 config.yaml 配置文件。")
+                print(f"[Web Config] 已成功从打包模板自动初始化当前工作目录下的 config.yaml 配置文件。")
             except Exception as e:
                 print(f"[Web Config] [警告] 自动初始化 config.yaml 失败: {e}")
         else:

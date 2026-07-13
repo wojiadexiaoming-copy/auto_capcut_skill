@@ -1,0 +1,39 @@
+# AI 自动剪辑与协同工具全局配置文件
+
+gemini:
+  api_key: ""
+  model: "gemini-flash-lite-latest"
+  api_base: ""
+  api_type: "gemini"
+
+voice_cloning:
+  enabled: false
+  provider: "fishaudio"
+  api_key: ""
+  voice_id: ""
+  reference_audio: "自己的音色.MP3"
+
+subtitle:
+  style: "stroke"
+  font_size: 32
+
+video:
+  mode: "long"
+  aspect_ratio: "16:9"
+  layout_style: "fit_blur"
+
+progress_bar:
+  enabled: true
+  type: "chapter"
+  position: "top"
+  height: 72
+  font_size: 20
+  resolution_scale: 2.0
+  overlay_bg: "green"
+  color: [112, 144, 192]
+  bg_color: [212, 228, 237]
+
+jianying:
+  drafts_root: ""
+  audio_fade:
+    bgm_fade_out: 2

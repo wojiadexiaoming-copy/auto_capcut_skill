@@ -25,7 +25,7 @@ pyinstaller --clean -y -F main.py
 
 echo.
 echo [4/5] 正在打包 web_gui.py (Flask 协同操作面板)...
-pyinstaller --clean -y -D --add-data "templates;templates" --add-data "config.yaml;." web_gui.py
+pyinstaller --clean -y -D --add-data "templates;templates" --add-data "config.template.yaml;." web_gui.py
 
 echo.
 echo [5/5] 组装成品分发包...
