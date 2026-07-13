@@ -109,8 +109,9 @@ def configure_genai(config):
         genai.configure(api_key=api_key)
         print("[Gemini Helper] 已通过官方端点初始化 Gemini SDK。")
 
-def extract_video_frames_base64(video_path, num_frames=60, target_size=(768, 432)):
+def extract_video_frames_base64(video_path, target_size=(768, 432), max_frames=100):
     import cv2
+    import numpy as np
     import base64
     
     cap = cv2.VideoCapture(video_path)
@@ -118,18 +119,103 @@ def extract_video_frames_base64(video_path, num_frames=60, target_size=(768, 432
         print(f"[Video Extractor] [错误] 无法打开视频: {video_path}")
         return []
         
+    fps = cap.get(cv2.CAP_PROP_FPS)
     total_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
-    if total_frames <= 0:
-        cap.release()
-        return []
+    duration = total_frames / fps if fps > 0 else 0.0
+    
+    # 限制视频最长为 5 分钟 (300秒)
+    if duration > 300:
+        print(f"[Video Extractor] [警告] 视频时长 ({duration:.1f}s) 超过 5 分钟限制！为防止数据传输失败，将强制只截取前 5 分钟画面。")
+        duration = 300
+        total_frames = int(duration * fps)
         
-    # Determine frame indices evenly spaced
-    indices = [int(i * (total_frames - 1) / (num_frames - 1)) for i in range(num_frames)] if num_frames > 1 else [0]
+    # 1. 快速读取视频做像素差分运动分析
+    prev_gray = None
+    frame_diffs = []
     
-    frames_b64 = []
+    # 为了提升分析速度，每隔几帧采样（如每 0.5 秒采样一次）
+    sample_rate = max(1, int(fps * 0.5))
     
-    for idx in indices:
+    for idx in range(0, total_frames, sample_rate):
         cap.set(cv2.CAP_PROP_POS_FRAMES, idx)
+        ret, frame = cap.read()
+        if not ret or frame is None:
+            break
+        gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+        if prev_gray is not None:
+            diff = cv2.absdiff(prev_gray, gray)
+            mean_diff = np.mean(diff)
+            frame_diffs.append((idx, mean_diff))
+        prev_gray = gray
+        
+    # 2. 对每一秒标记为 MOTION 或 STATIC
+    seconds = int(np.ceil(duration))
+    sec_states = []
+    threshold = 0.1
+    for s in range(seconds):
+        start_frame = int(s * fps)
+        end_frame = int((s + 1) * fps)
+        diffs_in_sec = [d[1] for d in frame_diffs if start_frame <= d[0] < end_frame]
+        avg_diff = np.mean(diffs_in_sec) if diffs_in_sec else 0.0
+        state = "MOTION" if avg_diff > threshold else "STATIC"
+        sec_states.append(state)
+        
+    # 3. 划分区间
+    intervals = []
+    if sec_states:
+        current_state = sec_states[0]
+        start_sec = 0
+        for s in range(1, len(sec_states)):
+            if sec_states[s] != current_state:
+                intervals.append({
+                    "start": start_sec,
+                    "end": s,
+                    "state": current_state
+                })
+                start_sec = s
+                current_state = sec_states[s]
+        intervals.append({
+            "start": start_sec,
+            "end": len(sec_states),
+            "state": current_state
+        })
+        
+    # 4. 从每个区间中提取关键帧
+    frame_timestamps = [] # float seconds
+    
+    for interval in intervals:
+        start = interval["start"]
+        end = interval["end"]
+        length = end - start
+        
+        # 对于每个区间，默认提取正中间的 1 张图
+        mid = start + length / 2.0
+        frame_timestamps.append(mid)
+        
+        # 长区间微调：如果区间过长（例如超过 5 秒），每隔 3 秒多提 1 张
+        if length > 5:
+            current = start + 3.0
+            while current < end - 1.0:
+                frame_timestamps.append(current)
+                current += 3.0
+                
+    # 去重并排序时间戳
+    frame_timestamps = sorted(list(set(frame_timestamps)))
+    
+    # 强制做上限截断（最多 max_frames 张）
+    if len(frame_timestamps) > max_frames:
+        print(f"[Video Extractor] 关键帧提取数量 ({len(frame_timestamps)}) 超过最大限制 ({max_frames})，进行均匀截断...")
+        indices = [int(i * (len(frame_timestamps) - 1) / (max_frames - 1)) for i in range(max_frames)]
+        frame_timestamps = [frame_timestamps[idx] for idx in indices]
+        
+    # 5. 读取对应时间戳的帧并转为 Base64
+    frames_b64 = []
+    for ts in frame_timestamps:
+        frame_idx = int(ts * fps)
+        if frame_idx >= total_frames:
+            frame_idx = total_frames - 1
+            
+        cap.set(cv2.CAP_PROP_POS_FRAMES, frame_idx)
         ret, frame = cap.read()
         if not ret or frame is None:
             continue
@@ -146,7 +232,7 @@ def extract_video_frames_base64(video_path, num_frames=60, target_size=(768, 432
             frames_b64.append(b64_str)
             
     cap.release()
-    print(f"[Video Extractor] 成功从视频中提取并压缩了 {len(frames_b64)} 张关键帧图片。")
+    print(f"[Video Extractor] 内容自适应抽帧完成：从 {len(intervals)} 个动作区间中共提取了 {len(frames_b64)} 张高保真连贯关键帧图片。")
     return frames_b64
 
 
@@ -288,7 +374,7 @@ def generate_script_from_video(video_path, config, output_script_path="script.tx
     
     if api_type == "openai_proxy":
         print(f"\n[Gemini Director] 检测为 OpenAI 兼容中转通道，正在对视频 '{video_path}' 进行本地分帧截取与压缩...")
-        frames_b64 = extract_video_frames_base64(video_path, num_frames=60)
+        frames_b64 = extract_video_frames_base64(video_path)
         if not frames_b64:
             print("[Gemini Director] [错误] 本地视频分帧提取失败！")
             return False, None, None, None
