@@ -336,11 +336,33 @@
                         <input id="voiceVoice" class="w-full bg-white border border-outline-variant rounded focus:border-primary focus:ring-0 px-sm py-sm font-body-md text-body-md text-on-surface" type="text" value="zh-CN-YunxiNeural"/>
                     </div>
                     <div class="flex items-center justify-between">
-                        <span class="font-body-md text-body-md text-on-surface">开启声音克隆 (FishAudio)</span>
+                        <span class="font-body-md text-body-md text-on-surface">开启声音克隆 (Voice Cloning)</span>
                         <label class="relative inline-flex items-center cursor-pointer">
-                            <input id="vcEnabled" checked="" class="sr-only peer" type="checkbox"/>
+                            <input id="vcEnabled" onchange="toggleVcFields()" class="sr-only peer" type="checkbox"/>
                             <div class="w-11 h-6 bg-surface-variant peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-primary-container"></div>
                         </label>
+                    </div>
+                    
+                    <div id="vcFieldsContainer" class="hidden space-y-md mt-sm border-l-2 border-primary pl-md">
+                        <div>
+                            <label class="block font-label-md text-label-md text-on-surface-variant mb-xs">克隆服务商</label>
+                            <select id="vcProvider" class="w-full bg-white border border-outline-variant rounded focus:border-primary focus:ring-0 px-sm py-sm font-body-md text-body-md text-on-surface">
+                                <option value="fishaudio">Fish Audio (推荐免费大算力)</option>
+                                <option value="elevenlabs">ElevenLabs (极精细音色)</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label class="block font-label-md text-label-md text-on-surface-variant mb-xs">克隆 API Key</label>
+                            <input id="vcApiKey" class="w-full bg-white border border-outline-variant rounded focus:border-primary focus:ring-0 px-sm py-sm font-body-md text-body-md text-on-surface" type="password" placeholder="输入云端 API Key"/>
+                        </div>
+                        <div>
+                            <label class="block font-label-md text-label-md text-on-surface-variant mb-xs">声音模型 ID (Voice ID)</label>
+                            <input id="vcVoiceId" class="w-full bg-white border border-outline-variant rounded focus:border-primary focus:ring-0 px-sm py-sm font-body-md text-body-md text-on-surface" type="text" placeholder="留空自动克隆 '自己的音色.MP3'"/>
+                        </div>
+                        <div>
+                            <label class="block font-label-md text-label-md text-on-surface-variant mb-xs">本地参考音频文件名</label>
+                            <input id="vcRefAudio" class="w-full bg-white border border-outline-variant rounded focus:border-primary focus:ring-0 px-sm py-sm font-body-md text-body-md text-on-surface" type="text" placeholder="例如 自己的音色.MP3"/>
+                        </div>
                     </div>
                 </div>
             </section>
@@ -634,6 +656,16 @@
         }
     }
 
+    function toggleVcFields() {
+        const enabled = document.getElementById('vcEnabled').checked;
+        const container = document.getElementById('vcFieldsContainer');
+        if (enabled) {
+            container.classList.remove('hidden');
+        } else {
+            container.classList.add('hidden');
+        }
+    }
+
     // 读取配置
     function loadConfig() {
         fetch('/api/config')
@@ -667,7 +699,14 @@
                 toggleLayoutStyle();
 
                 document.getElementById('voiceVoice').value = config.voice || 'zh-CN-YunxiNeural';
-                document.getElementById('vcEnabled').checked = (config.voice_cloning || {}).enabled !== false;
+                
+                const vc = config.voice_cloning || {};
+                document.getElementById('vcEnabled').checked = vc.enabled === true; // Default cloning to false unless explicitly enabled
+                document.getElementById('vcProvider').value = vc.provider || 'fishaudio';
+                document.getElementById('vcApiKey').value = vc.api_key || '';
+                document.getElementById('vcVoiceId').value = vc.voice_id || '';
+                document.getElementById('vcRefAudio').value = vc.reference_audio || '自己的音色.MP3';
+                toggleVcFields();
                 
                 const avatar = config.avatar || {};
                 document.getElementById('avatarPath').value = avatar.path || '';
@@ -727,6 +766,10 @@
         config.voice = document.getElementById('voiceVoice').value;
         if (!config.voice_cloning) config.voice_cloning = {};
         config.voice_cloning.enabled = document.getElementById('vcEnabled').checked;
+        config.voice_cloning.provider = document.getElementById('vcProvider').value;
+        config.voice_cloning.api_key = document.getElementById('vcApiKey').value.trim();
+        config.voice_cloning.voice_id = document.getElementById('vcVoiceId').value.trim();
+        config.voice_cloning.reference_audio = document.getElementById('vcRefAudio').value.trim() || '自己的音色.MP3';
         
         if (!config.avatar) config.avatar = {};
         config.avatar.path = document.getElementById('avatarPath').value.trim();
