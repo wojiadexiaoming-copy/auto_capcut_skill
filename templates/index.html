@@ -360,8 +360,11 @@
                             <input id="vcVoiceId" class="w-full bg-white border border-outline-variant rounded focus:border-primary focus:ring-0 px-sm py-sm font-body-md text-body-md text-on-surface" type="text" placeholder="留空自动克隆 '自己的音色.MP3'"/>
                         </div>
                         <div>
-                            <label class="block font-label-md text-label-md text-on-surface-variant mb-xs">本地参考音频文件名</label>
-                            <input id="vcRefAudio" class="w-full bg-white border border-outline-variant rounded focus:border-primary focus:ring-0 px-sm py-sm font-body-md text-body-md text-on-surface" type="text" placeholder="例如 自己的音色.MP3"/>
+                            <label class="block font-label-md text-label-md text-on-surface-variant mb-xs">本地参考音频</label>
+                            <div class="flex gap-sm">
+                                <input id="vcRefAudio" class="flex-1 bg-white border border-outline-variant rounded focus:border-primary focus:ring-0 px-sm py-sm font-body-md text-body-md text-on-surface" type="text" placeholder="选择或输入本地参考音频路径"/>
+                                <button onclick="browseFile('audio', 'vcRefAudio')" class="px-md bg-surface-container border border-outline-variant rounded font-label-md text-on-surface hover:bg-surface-container-highest transition-colors">浏览...</button>
+                            </div>
                         </div>
                     </div>
                 </div>
