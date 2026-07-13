@@ -37,15 +37,37 @@ if exist dist\main.exe (
 )
 
 echo.
+echo [6/6] 正在构建向导安装包 (Setup Installer)...
+set "ISCC_PATH=ISCC.exe"
+if exist "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" (
+    set "ISCC_PATH=C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+)
+
+"%ISCC_PATH%" setup.iss > nul 2>nul
+if errorlevel 1 (
+    echo [提示] 未在系统中检测到 Inno Setup 编译器。
+    echo.
+    echo 粉丝需要的【安装向导包】需要借助免费工具 Inno Setup 打包：
+    echo 1. 请前往官网下载 Inno Setup 6: https://jrsoftware.org/isdl.php
+    echo 2. 安装后，右键点击项目根目录下的 setup.iss，选择 "Compile"
+    echo 3. 编译完成后，会在根目录下自动生成单文件的安装向导程序：
+    echo    AIAutoEditor_Setup_v2.1.4.exe
+) else (
+    echo [成功] 已成功为您在根目录生成安装向导程序：AIAutoEditor_Setup_v2.1.4.exe
+)
+
+echo.
 echo =======================================================
 echo                 打包编译流程圆满结束！
 echo =======================================================
-echo 您的粉丝内测免安装分发文件夹位于:
-echo dist\web_gui
+echo 您的粉丝内测免安装文件夹位于: dist\web_gui
+if exist AIAutoEditor_Setup_v2.1.4.exe (
+    echo 您的粉丝内测安装向导位于: AIAutoEditor_Setup_v2.1.4.exe
+)
 echo.
 echo 【如何使用】:
-echo 1. 将整个 dist\web_gui 文件夹打包成 zip 发送给粉丝内测。
-echo 2. 粉丝解压后，双击运行 dist\web_gui\web_gui.exe 即可打开控制台。
-echo 3. 程序启动时，会自动将内置的 config.yaml 默认模板复制在同级工作目录下，便于粉丝直接用记事本修改和填写他们自己的 Gemini Key。
+echo 1. 将向导程序 AIAutoEditor_Setup_v2.1.4.exe 直接发给粉丝。
+echo 2. 粉丝双击即可像普通软件一样执行安装（默认安装在 AppData 个人目录下，免管理员权限，带桌面快捷方式和卸载功能）。
+echo 3. 安装完成后，程序会自动运行并初始化配置。
 echo =======================================================
 pause
