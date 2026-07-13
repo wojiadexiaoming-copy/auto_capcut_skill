@@ -159,8 +159,8 @@ def align_with_gemini(audio_path, clauses, config):
     """
     调用 Gemini 大模型直接读取音频，对短句进行时间轴对齐
     """
-    import google.generativeai as genai
     import time
+    from utils.gemini_helper import configure_genai
     
     gemini_cfg = config.get("gemini", {})
     api_key = os.environ.get("GEMINI_API_KEY", "").strip() or gemini_cfg.get("api_key", "").strip()
@@ -168,8 +168,13 @@ def align_with_gemini(audio_path, clauses, config):
         print("[Gemini Aligner] [警告] 未配置 GEMINI_API_KEY，跳过大模型音频对齐。")
         return None
         
+    api_type = gemini_cfg.get("api_type", "gemini")
+    if api_type == "openai_proxy":
+        print("[Gemini Aligner] 当前为 OpenAI 兼容通道，将跳过云端音频上传，自动切换为高精度本地比例时间轴对齐。")
+        return None
+        
     try:
-        genai.configure(api_key=api_key)
+        configure_genai(config)
         print(f"[Gemini Aligner] 正在上传克隆音频 '{audio_path}' 以获取大模型精准对齐...")
         audio_file = genai.upload_file(path=audio_path)
         

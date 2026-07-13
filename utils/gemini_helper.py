@@ -40,6 +40,115 @@ def _patched_setup_discovery_api(self, metadata=()):
 # 应用补丁
 client_mod.FileServiceClient._setup_discovery_api = _patched_setup_discovery_api
 
+# Custom wrapper session and classes to support OpenAI compatible aggregate APIs
+class MockMessagePart:
+    def __init__(self, text):
+        self.text = text
+
+class MockMessage:
+    def __init__(self, role, text):
+        self.role = role
+        self.parts = [MockMessagePart(text)]
+
+class OpenAIChatSession:
+    def __init__(self, config=None, history=None):
+        self.config = config or {}
+        self.history = history or [] # list of MockMessage objects
+
+    def send_message(self, content, generation_config=None):
+        self.history.append(MockMessage("user", content))
+        
+        import openai
+        gemini_cfg = self.config.get("gemini", {})
+        api_key = os.environ.get("GEMINI_API_KEY", "").strip() or gemini_cfg.get("api_key", "").strip()
+        api_base = gemini_cfg.get("api_base", "").strip()
+        model_name = gemini_cfg.get("model", "gemini-flash-lite-latest")
+        
+        messages = []
+        for msg in self.history:
+            role = "user" if msg.role == "user" else "assistant"
+            text = msg.parts[0].text
+            messages.append({"role": role, "content": text})
+            
+        client = openai.OpenAI(api_key=api_key, base_url=api_base)
+        
+        response_format = None
+        if generation_config and generation_config.get("response_mime_type") == "application/json":
+            response_format = {"type": "json_object"}
+            
+        response = client.chat.completions.create(
+            model=model_name,
+            messages=messages,
+            response_format=response_format
+        )
+        
+        assistant_text = response.choices[0].message.content
+        self.history.append(MockMessage("model", assistant_text))
+        
+        class MockResponse:
+            def __init__(self, text):
+                self.text = text
+        return MockResponse(assistant_text)
+
+def configure_genai(config):
+    import google.generativeai as genai
+    import os
+    gemini_cfg = config.get("gemini", {}) if config else {}
+    api_key = os.environ.get("GEMINI_API_KEY", "").strip() or gemini_cfg.get("api_key", "").strip()
+    api_base = gemini_cfg.get("api_base", "").strip()
+    api_type = gemini_cfg.get("api_type", "gemini")
+    
+    if api_type == "gemini_proxy" and api_base:
+        host = api_base
+        if "://" in host:
+            host = host.split("://")[1]
+        host = host.split("/")[0] # keep only host name
+        genai.configure(api_key=api_key, client_options={"api_endpoint": host})
+        print(f"[Gemini Helper] 已通过代理端点 {host} 初始化 Gemini SDK。")
+    else:
+        genai.configure(api_key=api_key)
+        print("[Gemini Helper] 已通过官方端点初始化 Gemini SDK。")
+
+def extract_video_frames_base64(video_path, num_frames=60, target_size=(768, 432)):
+    import cv2
+    import base64
+    
+    cap = cv2.VideoCapture(video_path)
+    if not cap.isOpened():
+        print(f"[Video Extractor] [错误] 无法打开视频: {video_path}")
+        return []
+        
+    total_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
+    if total_frames <= 0:
+        cap.release()
+        return []
+        
+    # Determine frame indices evenly spaced
+    indices = [int(i * (total_frames - 1) / (num_frames - 1)) for i in range(num_frames)] if num_frames > 1 else [0]
+    
+    frames_b64 = []
+    
+    for idx in indices:
+        cap.set(cv2.CAP_PROP_POS_FRAMES, idx)
+        ret, frame = cap.read()
+        if not ret or frame is None:
+            continue
+            
+        h, w = frame.shape[:2]
+        scale = min(target_size[0] / w, target_size[1] / h)
+        nw = int(w * scale)
+        nh = int(h * scale)
+        frame_resized = cv2.resize(frame, (nw, nh), interpolation=cv2.INTER_AREA)
+        
+        success, encoded_img = cv2.imencode('.jpg', frame_resized, [cv2.IMWRITE_JPEG_QUALITY, 75])
+        if success:
+            b64_str = base64.b64encode(encoded_img).decode('utf-8')
+            frames_b64.append(b64_str)
+            
+    cap.release()
+    print(f"[Video Extractor] 成功从视频中提取并压缩了 {len(frames_b64)} 张关键帧图片。")
+    return frames_b64
+
 
 def send_message_with_retry(chat, content, generation_config=None, max_retries=6, initial_delay=10):
     import time
@@ -170,8 +279,326 @@ def generate_script_from_video(video_path, config, output_script_path="script.tx
         return False
         
     # 初始化 Gemini
-    genai.configure(api_key=api_key)
+    configure_genai(config)
     
+    gemini_cfg = config.get("gemini", {})
+    api_type = gemini_cfg.get("api_type", "gemini")
+    api_base = gemini_cfg.get("api_base", "").strip()
+    model_name = gemini_cfg.get("model", "gemini-flash-lite-latest")
+    
+    if api_type == "openai_proxy":
+        print(f"\n[Gemini Director] 检测为 OpenAI 兼容中转通道，正在对视频 '{video_path}' 进行本地分帧截取与压缩...")
+        frames_b64 = extract_video_frames_base64(video_path, num_frames=60)
+        if not frames_b64:
+            print("[Gemini Director] [错误] 本地视频分帧提取失败！")
+            return False, None, None, None
+            
+        chat = OpenAIChatSession(config=config)
+        
+        # 3.1 Classifier Step
+        print("[Gemini Director] 正在通过前置 Classifier Agent 分析视频类型...")
+        classify_prompt = """
+        请仔细分析这个视频的内容和画面特征。识别它最符合以下哪一种视频类型，并只返回对应的英文标签：
+        - "TUTORIAL": 实操教程类视频。特征是包含大量的电脑软件操作界面、网页交互、打字输入、鼠标点击等实操过程。
+        - "TALKING_HEAD": 真人口播/Vlog类视频。特征是包含人物出镜说话、快速场景切换或个人叙事。
+        - "PRESENTATION": 幻灯片展示类视频。特征是包含较长时间静止的PPT演示、学术报告或文稿讲解。
+
+        请严格以 JSON 格式返回，只包含 `video_type` 字段，不要有任何 Markdown 或其他说明：
+        {
+          "video_type": "TUTORIAL"
+        }
+        """
+        
+        content_classify = [{"type": "text", "text": classify_prompt}]
+        for b64 in frames_b64:
+            content_classify.append({"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{b64}"}})
+            
+        import openai
+        client = openai.OpenAI(api_key=api_key, base_url=api_base)
+        try:
+            resp_class = client.chat.completions.create(
+                model=model_name,
+                messages=[{"role": "user", "content": content_classify}],
+                response_format={"type": "json_object"}
+            )
+            classify_text = resp_class.choices[0].message.content
+            classify_obj = json.loads(classify_text.strip())
+            video_type = classify_obj.get("video_type", "TUTORIAL").upper()
+        except Exception as e_class:
+            print(f"[Gemini Director] [警告] 视频分类识别失败: {e_class}，默认使用 TUTORIAL 策略。")
+            video_type = "TUTORIAL"
+            
+        print(f"[Gemini Director] AI 识别该视频属于: {video_type}")
+        
+        special_rules = ""
+        if video_type == "TUTORIAL":
+            special_rules = """
+            【实操教程专属剪辑准则（最高优先级执行）】：
+            - 鼠标点击、下拉菜单弹出、打字输入等“交互发生的关键帧”，视频分段必须完整保留 100% 速度，严禁在此类操作中快速跳过，确保新手用户能看清每一步点击位置和输入细节。
+            - 遇到网页正在加载或转圈时，设置为 freeze（定格）或 3x 快速播放，绝对不准直接裁剪删除，让观众对操作的响应时间有清晰的心理预期。
+            - 台词文案多使用“第一步、第二步、双击这里、输入网址”等强引导和教学性词汇，口语必须清晰明了，并在每个大动作完成后推荐多预留 1.5 - 3.0 秒的画面定格（requires_freeze=true）以供用户跟做。
+            """
+        elif video_type == "TALKING_HEAD":
+            special_rules = """
+            【真人口播/Vlog专属剪辑准则（最高优先级执行）】：
+            - 追求极高信息密度与剪辑节奏。当检测到说话有超过 0.2 秒的语气停顿或无声区，在分段时予以裁剪压缩（Jump Cut）。
+            - 画面模式 mode 优先使用 "avatar"。根据说话段落的主次，在相邻的分段间可以微调画面裁剪比例以制造虚假的“多机位/推拉镜头”效果。
+            - 视频节奏要紧凑、流畅，配音文字作为绝对的剪辑核心。
+            """
+        elif video_type == "PRESENTATION":
+            special_rules = """
+            【幻灯片展示专属剪辑准则（最高优先级执行）】：
+            - 画面静止率高，所以只要 PPT 内容不发生切换，画面请使用定格（requires_freeze=true，mode="freeze"）与配音精准对齐，防止频繁剪辑和跳动对观众视线造成干扰。
+            - 章节标题 (visual_event_title) 必须对应 PPT 的章节或标题名称。
+            - 在 PPT 切换页面的帧附近设置分段边界，并可在相邻分段设置转场。
+            """
+            
+        # Build Stage 1 prompts
+        video_mode = config.get("video", {}).get("mode", "long")
+        if video_mode == "short":
+            prompt_pass1 = f"""
+            【短视频极速剪辑任务（核心目标：20秒以内吸睛短视频，适用于抖音/竖屏）】
+            请分析上述视频，提取出能够引起用户极大兴趣的关键亮点与最终结果。
+            
+            【特别指示 - 极速短视频剪辑规则（最高优先级执行）】：
+            1. 不要详细介绍任何步骤或具体的配置实现过程（即剔除点击、输入、等待等过程细节）。
+            2. 剧本结构必须为：[前3秒：Hook吸睛引导说出痛点/目标] -> [中间10-12秒：直接展示最终成功的成品/结果高光画面] -> [后3秒：引导说明与结尾]。
+            3. 所有片段的台词时长（实际朗读时长）加起来**绝对不能超过 15 秒**（台词总字数限制在 60-70 个字以内）。
+            4. 只能将视频分成最多 2-3 个分段：
+               - 第一段：开头，用于说 Hook（展示开始画面，通常使用 mode="avatar" 或 "freeze"）。
+               - 第二段：结尾，用于说 Result（直接切片展示原视频最后成功的那几秒高光画面，使用 mode="freeze" 或 "typewriter"）。
+               - 第三段（可选）：简短过渡或效果展示。
+            5. 不要输出任何没有动作的过程分段。
+            
+            【视频物理属性与活动时间轴参考】
+            - 视频总时长: {video_duration:.2f} 秒
+            - 画面活动时间轴:
+            {intervals_str}
+            
+            请严格以 JSON 数组格式返回结果，禁止输出任何其他 Markdown 标签或多余话语。JSON 数组每一项必须包含以下字段：
+            - visual_event_title: 章节简短标题 (3-6个汉字)
+            - visual_event_description: 画面动作说明
+            - start_time: 开始时间
+            - end_time: 结束时间
+            - action_duration_seconds: 动作持续秒数
+            - script_draft: 解说词草稿
+            - requires_freeze: 是否需要在动作结束后定格画面以留出讲解时间 (boolean)
+            - mode: 展示模式 ("avatar"、"freeze" 或 "typewriter")
+            
+            示例输出格式：
+            [
+              {{
+                "visual_event_title": "吸睛痛点",
+                "visual_event_description": "展示痛点或操作意图",
+                "start_time": "0:00",
+                "end_time": "0:03",
+                "action_duration_seconds": 3,
+                "script_draft": "你还在为手工剪视频发愁吗？今天我教你一秒自动出片！",
+                "requires_freeze": false,
+                "mode": "avatar"
+              }},
+              {{
+                "visual_event_title": "效果展示",
+                "visual_event_description": "直接跳转展示最终生成的精彩短片画面",
+                "start_time": "0:15",
+                "end_time": "0:25",
+                "action_duration_seconds": 10,
+                "script_draft": "看，这就是一键自动剪好的效果，精美的模糊背景和字幕全部自动对齐！赶快试试吧！",
+                "requires_freeze": false,
+                "mode": "freeze"
+              }}
+            ]
+            """
+        else:
+            prompt_pass1 = f"""
+            请根据上面上传的视频，识别其中每一个核心操作步骤。
+            
+            {special_rules}
+            
+            【视频物理属性与活动时间轴参考（由本地计算机视觉算法检测提供）】
+            - 视频总时长: {video_duration:.2f} 秒
+            - 画面活动时间轴:
+            {intervals_str}
+            
+            请结合上述物理活动时间轴以及你对视频的语义理解，将视频划分为几个逻辑上独立的连续分段。
+            在划分时，请生成：
+            1. 一个简短的章节标题 (visual_event_title)，必须极其简短精炼 (3-6个汉字，如“福利介绍”、“表单填写”、“资格说明”)，用于在底部的章节进度条上展示。
+            2. 一个画面动作详细说明 (visual_event_description)，说明这一段画面里用户具体在操作什么（如“展示项目优势”、“开始输入名字”、“点击提交按钮”）。
+            3. 该片段在视频中精确的起止时间戳 (start_time 和 end_time，格式为 "分:秒" 或 "分分:秒秒")。时间戳必须极其精准，不要包含下一项操作。
+               - 重要提示：请尽量将分段边界（start_time 和 end_time）贴合上述物理活动时间轴中的“画面有操作/运动”与“画面静止/悬停”区间边界，不要跨越完全不相关的运动区。
+            4. 计算该动作在视频中的实际时长 (action_duration_seconds)。
+            5. 针对该片段写一段通俗易懂、口语化的解说配音台词草稿 (script_draft)。
+               - 重要限制：台词字数必须与动作的实际时长匹配！普通人说话速度大约为每秒 4.5 个汉字。
+               - 例如，若动作时长为 5 秒，则台词应在 20 到 25 字之间。
+               - 如果有重要信息需要多花时间讲解（台词字数超出），请让台词字数保持合适，并说明在动作结束后需要“定格画面/停留查看”。
+            6. 定格展示模式 (mode)，包含以下三种选项之一：
+               - "avatar" (头像占位模式)：适用于纯口播引入、总结或口头描述段。
+               - "typewriter" (打字机模式)：适用于纯理论概念、开发背景讲解等需要像打字机一样逐字显示文字以突出重点的非实操画面段。
+               - "freeze" (网页定格模式)：适用于演示网页实操、表单输入、菜单详情等需要观众阅读屏幕细节的实操场景。
+               - 避频原则：严禁在相邻分段频繁跳切人像与网页，人像通常仅在视频首尾使用。
+               - 原视频静止原则：若该片段在录屏中本身就是静止的，使用 freeze。
+
+            请严格以 JSON 数组格式返回结果，禁止输出任何其他 Markdown 标签或多余话语。JSON 数组每一项必须包含以下字段：
+            - visual_event_title: 章节简短标题 (3-6个汉字)
+            - visual_event_description: 画面动作说明
+            - start_time: 开始时间
+            - end_time: 结束时间
+            - action_duration_seconds: 动作持续秒数
+            - script_draft: 解说词草稿
+            - requires_freeze: 是否需要在动作结束后定格画面以留出讲解时间 (boolean)
+            - mode: 展示模式 ("avatar"、"freeze" 或 "typewriter")
+
+            示例输出格式：
+            [
+              {{
+                "visual_event_title": "福利介绍",
+                "visual_event_description": "展示Codex项目首页及ChatGPT免费福利",
+                "start_time": "0:00",
+                "end_time": "0:08",
+                "action_duration_seconds": 8,
+                "script_draft": "大家看这里，如果你正在维护开源项目，OpenAI 给你准备了一个超级大礼包！",
+                "requires_freeze": false,
+                "mode": "freeze"
+              }}
+            ]
+            """
+            
+        print("[Gemini Director] 开始第一阶段分析（写台词草稿）...")
+        content_pass1 = [{"type": "text", "text": prompt_pass1}]
+        for b64 in frames_b64:
+            content_pass1.append({"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{b64}"}})
+            
+        try:
+            resp_pass1 = client.chat.completions.create(
+                model=model_name,
+                messages=[{"role": "user", "content": content_pass1}],
+                response_format={"type": "json_object"}
+            )
+            response1_text = resp_pass1.choices[0].message.content
+        except Exception as e_pass1:
+            print(f"[Gemini Director] [错误] 第一阶段分析失败: {e_pass1}")
+            return False, None, None, None
+            
+        chat.history.append(MockMessage("user", f"[System uploaded video '{os.path.basename(video_path)}' with classified type {video_type}]\n\n{prompt_pass1}"))
+        chat.history.append(MockMessage("model", response1_text))
+        
+        draft_data = json.loads(response1_text.strip())
+        print(f"[Gemini Director] 第一阶段完成！成功拆解为 {len(draft_data)} 个事件分段。")
+        
+        # 4. 在本地为每个分段生成临时音频，测量精确的朗读时长
+        print("\n[Gemini Director] 正在并发生成临时配音以获取精确物理时长...")
+        from concurrent.futures import ThreadPoolExecutor
+        
+        voice = config.get("voice", "zh-CN-YunxiNeural")
+        rate = config.get("rate", "+0%")
+        pitch = config.get("pitch", "+0Hz")
+        vc_config = config.get("voice_cloning", {})
+        
+        durations_list = [None] * len(draft_data)
+        
+        def run_duration_test(idx, item):
+            draft_text = item.get("script_draft", "").strip()
+            temp_audio_file = f"temp_dur_audio_{idx}.mp3"
+            temp_srt_file = f"temp_dur_sub_{idx}.srt"
+            try:
+                generate_tts(draft_text, voice, rate, pitch, temp_audio_file, temp_srt_file, vc_config=vc_config)
+                actual_duration = get_audio_duration(temp_audio_file)
+                durations_list[idx] = {
+                    "visual_event_title": item.get("visual_event_title"),
+                    "visual_event_description": item.get("visual_event_description"),
+                    "script_draft": draft_text,
+                    "actual_duration_seconds": round(actual_duration, 2)
+                }
+                print(f"   - 分段 {idx+1}: 台词长度 {len(draft_text)} 字 -> 实际朗读时长: {actual_duration:.2f} 秒")
+            except Exception as e_dur:
+                print(f"   - [错误] 分段 {idx+1} 生成临时配音失败: {e_dur}")
+                durations_list[idx] = {
+                    "visual_event_title": item.get("visual_event_title"),
+                    "visual_event_description": item.get("visual_event_description"),
+                    "script_draft": draft_text,
+                    "actual_duration_seconds": 10.0
+                }
+            finally:
+                for f in (temp_audio_file, temp_srt_file):
+                    if os.path.exists(f):
+                        try:
+                            os.remove(f)
+                        except Exception:
+                            pass
+                            
+        with ThreadPoolExecutor(max_workers=5) as executor:
+            futures = [
+                executor.submit(run_duration_test, idx, item)
+                for idx, item in enumerate(draft_data)
+            ]
+            for fut in futures:
+                fut.result()
+                
+        # 5. [Pass 2] feedback
+        print("\n[Gemini Director] [Pass 2] 正在反馈配音时长，请求 OpenAI 接口计算最佳定格时间并推荐项目名...")
+        prompt_pass2 = f"""
+        我们已经为上述各个片段的台词生成了实际的音频，测量得到了精确的音频时长与每个片段的实际语速：
+        {json.dumps(durations_list, ensure_ascii=False, indent=2)}
+
+        作为金牌导演，你的任务是：
+        1. 严谨地重新评估视频剪辑区间，并精确计算是否需要在每个片段的“动作结束后定格画面”来匹配音视频时长。
+        你必须保证：
+           - 确保当配音在朗读时，画面中展示的操作正是 `visual_event_description` 中描述的操作。
+           - 如果实际配音时长 (actual_duration_seconds) 大于动作的时长：
+             - 请将 `end_time` 固定在原动作的结束点。
+             - 并计算需要的定格时长 `freeze_last_frame_seconds`，使得 `(end_time - start_time) + freeze_last_frame_seconds = actual_duration_seconds`。
+           - 如果配音时长小于或等于原动作的时长，则不需要定格（即 `freeze_last_frame_seconds` 为 0），直接微调 `end_time` 使得画面时长等于音频时长。
+           - 确定每个片段的最佳定格展示模式 `mode` (值为 "avatar"、"freeze" 或 "typewriter")。
+           - 章节标题 `title`：从传入的 `visual_event_title` 中完全保留或微调为一个 3-6 汉字的精简章节名称。
+           - 重要铁律：你必须在最终的 `narration` 字段中完全复制 `durations_list` 中该片段对应的 `script_draft` 配音文本，绝对不许修改、添加或删除任何文字。
+        2. 拟定项目名称：根据视频的内容以及台词主题，起一个简短且描述性的项目名称 `project_name`。要求 3-12 个汉字，不含空格或任何特殊字符。
+        3. 自媒体封面设计专家 (V3.0 三版本输出模式)：
+           根据视频脚本和解说词的主题，设计出三套面向自媒体（如B站/抖音/小红书）的高转化率封面设计提示词（cover_prompts），分别包含 version_1, version_2, version_3 三个字段。
+           每个版本内容必须以“版本一：”、“版本二：”、“版本三：”开头。
+        
+        你必须返回一个包含 `project_name`、`segments` 和 `cover_prompts` 的 JSON 对象。
+        另外，你的返回JSON中必须同时包含 `cover_prompts` 和以上的 `social_media_prompts` 两个字典。
+        """
+        
+        try:
+            response2 = chat.send_message(prompt_pass2, generation_config={"response_mime_type": "application/json"})
+            response2_text = response2.text
+            res_obj = json.loads(response2_text.strip())
+        except Exception as e_pass2:
+            print(f"[Gemini Director] [错误] 第二阶段分析失败: {e_pass2}")
+            return False, None, None, None
+            
+        project_name = res_obj.get("project_name", "自动剪辑项目").strip()
+        final_data = res_obj.get("segments", [])
+        cover_prompts = res_obj.get("cover_prompts", {})
+        social_media_prompts = res_obj.get("social_media_prompts", {})
+        
+        project_name = re.sub(r'[\\/:*?"<>|]', '', project_name)
+        project_name = project_name.replace(" ", "_")
+        if not project_name:
+            project_name = "自动剪辑项目"
+            
+        os.makedirs(os.path.dirname(output_script_path), exist_ok=True)
+        with open(output_script_path, "w", encoding="utf-8") as f:
+            f.write(f"# name: {project_name}\n\n")
+            for item in final_data:
+                start = item.get("start_time", "0:00")
+                end = item.get("end_time", "0:00")
+                freeze = float(item.get("freeze_last_frame_seconds", 0.0))
+                mode = item.get("mode", "freeze").strip()
+                title = item.get("title", "").strip()
+                narration = item.get("narration", "").strip()
+                
+                if freeze > 0.0:
+                    f.write(f"[{start} - {end}, freeze={freeze:.2f}, mode={mode}, title=\"{title}\"]\n")
+                else:
+                    f.write(f"[{start} - {end}, mode={mode}, title=\"{title}\"]\n")
+                f.write(f"{narration}\n\n")
+                
+        print(f"[Gemini Director] 【双阶段音画闭环】大获成功！项目名: {project_name}，脚本已写入: {output_script_path}")
+        save_chat_history(os.path.dirname(output_script_path), chat)
+        return True, project_name, cover_prompts, social_media_prompts
+
     # 2. 上传视频文件至 Google API
     print(f"\n[Gemini Director] [Pass 1] 正在上传视频 '{video_path}' 进行多模态动作拆解...")
     try:
@@ -606,7 +1033,7 @@ def generate_cover_prompts_from_script(script_content, config):
         print("[Gemini Cover] [错误] 未配置 GEMINI_API_KEY，无法生成封面提示词。")
         return None
         
-    genai.configure(api_key=api_key)
+    configure_genai(config)
     
     prompt = f"""
     你是一个拥有百万粉丝的自媒体科技博主和金牌视频剪辑专家。
@@ -639,6 +1066,27 @@ def generate_cover_prompts_from_script(script_content, config):
     }}
     """
     
+    gemini_cfg = config.get("gemini", {})
+    api_type = gemini_cfg.get("api_type", "gemini")
+    
+    if api_type == "openai_proxy":
+        import openai
+        api_base = gemini_cfg.get("api_base", "").strip()
+        model_name = gemini_cfg.get("model", "gemini-flash-lite-latest")
+        client = openai.OpenAI(api_key=api_key, base_url=api_base)
+        try:
+            response = client.chat.completions.create(
+                model=model_name,
+                messages=[{"role": "user", "content": prompt}],
+                response_format={"type": "json_object"}
+            )
+            cover_prompts = json.loads(response.choices[0].message.content.strip())
+            print("[Gemini Cover] 成功通过 OpenAI 接口生成三版本封面提示词！")
+            return cover_prompts
+        except Exception as e:
+            print(f"[Gemini Cover] [错误] OpenAI 生成封面提示词失败: {e}")
+            return None
+
     try:
         model_name = config.get("gemini", {}).get("model", "gemini-flash-lite-latest")
         model = genai.GenerativeModel(model_name=model_name)
@@ -668,7 +1116,7 @@ def generate_metadata_from_script(script_content, config):
         print("[Gemini Metadata] [错误] 未配置 GEMINI_API_KEY，无法生成封面提示词与社交发布建议。")
         return None, None
         
-    genai.configure(api_key=api_key)
+    configure_genai(config)
     
     prompt = f"""
     你是一个拥有百万粉丝的自媒体科技博主和金牌视频剪辑专家。
@@ -722,6 +1170,29 @@ def generate_metadata_from_script(script_content, config):
     }}
     """
     
+    gemini_cfg = config.get("gemini", {})
+    api_type = gemini_cfg.get("api_type", "gemini")
+    
+    if api_type == "openai_proxy":
+        import openai
+        api_base = gemini_cfg.get("api_base", "").strip()
+        model_name = gemini_cfg.get("model", "gemini-flash-lite-latest")
+        client = openai.OpenAI(api_key=api_key, base_url=api_base)
+        try:
+            response = client.chat.completions.create(
+                model=model_name,
+                messages=[{"role": "user", "content": prompt}],
+                response_format={"type": "json_object"}
+            )
+            res_json = json.loads(response.choices[0].message.content.strip())
+            cover_prompts = res_json.get("cover_prompts", {})
+            social_media_prompts = res_json.get("social_media_prompts", {})
+            print("[Gemini Metadata] 成功通过 OpenAI 接口生成封面提示词与社交发布建议文案！")
+            return cover_prompts, social_media_prompts
+        except Exception as e:
+            print(f"[Gemini Metadata] [错误] OpenAI 生成封面提示词与社交文案失败: {e}")
+            return None, None
+
     try:
         model_name = config.get("gemini", {}).get("model", "gemini-flash-lite-latest")
         model = genai.GenerativeModel(model_name=model_name)

@@ -422,20 +422,25 @@ def chat_feedback_api():
         
     config_data = load_config()
     
-    # 1. 尝试获取或从 chat_history.json 恢复 Gemini chat 会话
+    # 1. 尝试获取或从 chat_history.json 恢复 chat 会话
     chat = active_chat_sessions.get(project_name)
     if not chat:
         api_key = os.environ.get("GEMINI_API_KEY", "").strip() or config_data.get("gemini", {}).get("api_key", "").strip()
         if not api_key:
-            return jsonify({"success": False, "message": "未检测到已配置的 Gemini API Key，无法与 AI 导演对话。"}), 400
+            return jsonify({"success": False, "message": "未检测到已配置的 API Key，无法与 AI 导演对话。"}), 400
             
-        import google.generativeai as genai
-        genai.configure(api_key=api_key)
-        model_name = config_data.get("gemini", {}).get("model", "gemini-1.5-flash")
-        model = genai.GenerativeModel(model_name=model_name)
-        
-        from utils.gemini_helper import load_chat_history
-        chat = load_chat_history(project_dir, model)
+        api_type = config_data.get("gemini", {}).get("api_type", "gemini")
+        if api_type == "openai_proxy":
+            from utils.gemini_helper import load_chat_history
+            chat = load_chat_history(project_dir, config=config_data)
+        else:
+            import google.generativeai as genai
+            from utils.gemini_helper import configure_genai, load_chat_history
+            configure_genai(config_data)
+            model_name = config_data.get("gemini", {}).get("model", "gemini-flash-lite-latest")
+            model = genai.GenerativeModel(model_name=model_name)
+            chat = load_chat_history(project_dir, model, config=config_data)
+            
         active_chat_sessions[project_name] = chat
 
     # 1.5 如果选择“新建版本”迭代，复制整个项目文件夹到全新带版本号的目录中，并切换上下文

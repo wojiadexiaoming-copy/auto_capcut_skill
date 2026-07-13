@@ -209,6 +209,39 @@
             
             <hr class="border-t border-outline-variant"/>
             
+            <!-- Section 1.5: 大模型与代理中转配置 -->
+            <section class="space-y-sm">
+                <h2 class="font-headline-md text-headline-md text-on-surface flex items-center gap-sm">
+                    <span class="material-symbols-outlined text-primary">dns</span>
+                    大模型服务与代理中转
+                </h2>
+                <div class="space-y-md">
+                    <div>
+                        <label class="block font-label-md text-label-md text-on-surface-variant mb-xs">接口通道类型</label>
+                        <select id="apiTypeSelect" onchange="handleApiTypeChange()" class="w-full bg-white border border-outline-variant rounded focus:border-primary focus:ring-0 px-sm py-sm font-body-md text-body-md text-on-surface">
+                            <option value="gemini">官方服务 (Google Gemini)</option>
+                            <option value="gemini_proxy">Codex++ 聚合 API</option>
+                            <option value="9router">9router 本地网关</option>
+                            <option value="ccswitch">CCSwitch 本地代理</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="block font-label-md text-label-md text-on-surface-variant mb-xs">API Key / 密码 (*)</label>
+                        <input id="geminiApiKey" class="w-full bg-white border border-outline-variant rounded focus:border-primary focus:ring-0 px-sm py-sm font-body-md text-body-md text-on-surface" type="password" placeholder="官方 API Key 或中转密码"/>
+                    </div>
+                    <div id="apiBaseContainer" class="hidden">
+                        <label class="block font-label-md text-label-md text-on-surface-variant mb-xs">自定义中转 API 地址 (api_base)</label>
+                        <input id="geminiApiBase" class="w-full bg-white border border-outline-variant rounded focus:border-primary focus:ring-0 px-sm py-sm font-body-md text-body-md text-on-surface" type="text" placeholder="例如 https://api.codex.link"/>
+                    </div>
+                    <div>
+                        <label class="block font-label-md text-label-md text-on-surface-variant mb-xs">大模型名称 (model)</label>
+                        <input id="geminiModel" class="w-full bg-white border border-outline-variant rounded focus:border-primary focus:ring-0 px-sm py-sm font-body-md text-body-md text-on-surface" type="text" placeholder="例如 gemini-flash-lite-latest"/>
+                    </div>
+                </div>
+            </section>
+            
+            <hr class="border-t border-outline-variant"/>
+            
             <!-- Section 2: 章节进度条样式微调 -->
             <section class="space-y-sm">
                 <h2 class="font-headline-md text-headline-md text-on-surface flex items-center gap-sm">
@@ -575,6 +608,32 @@
         return "#" + ((1 << 24) + (r << 16) + (g << 8) + b).toString(16).slice(1);
     }
 
+    function handleApiTypeChange() {
+        const type = document.getElementById('apiTypeSelect').value;
+        const baseContainer = document.getElementById('apiBaseContainer');
+        const apiBaseInput = document.getElementById('geminiApiBase');
+        const modelInput = document.getElementById('geminiModel');
+
+        if (type === 'gemini') {
+            baseContainer.classList.add('hidden');
+        } else {
+            baseContainer.classList.remove('hidden');
+            if (type === 'gemini_proxy') {
+                if (!apiBaseInput.value || apiBaseInput.value.includes('localhost') || apiBaseInput.value.includes('127.0.0.1')) {
+                    apiBaseInput.value = 'https://api.codex.link';
+                }
+            } else if (type === '9router') {
+                if (!apiBaseInput.value || apiBaseInput.value.includes('codex.link') || apiBaseInput.value.includes('10128') || !apiBaseInput.value.includes(':')) {
+                    apiBaseInput.value = 'http://localhost:20128/v1';
+                }
+            } else if (type === 'ccswitch') {
+                if (!apiBaseInput.value || apiBaseInput.value.includes('codex.link') || apiBaseInput.value.includes('20128') || !apiBaseInput.value.includes(':')) {
+                    apiBaseInput.value = 'http://localhost:10128/v1';
+                }
+            }
+        }
+    }
+
     // 读取配置
     function loadConfig() {
         fetch('/api/config')
@@ -618,6 +677,28 @@
                 
                 const jy = config.jianying || {};
                 document.getElementById('jyDraftsRoot').value = jy.drafts_root || '';
+
+                // Load Gemini/OpenAI Proxy configuration
+                const gemini = config.gemini || {};
+                document.getElementById('geminiApiKey').value = gemini.api_key || '';
+                document.getElementById('geminiModel').value = gemini.model || 'gemini-flash-lite-latest';
+                
+                const apiBaseVal = gemini.api_base || '';
+                document.getElementById('geminiApiBase').value = apiBaseVal;
+                
+                const apiTypeVal = gemini.api_type || 'gemini';
+                if (apiTypeVal === 'openai_proxy') {
+                    if (apiBaseVal.includes('10128')) {
+                        document.getElementById('apiTypeSelect').value = 'ccswitch';
+                    } else {
+                        document.getElementById('apiTypeSelect').value = '9router';
+                    }
+                } else if (apiTypeVal === 'gemini_proxy') {
+                    document.getElementById('apiTypeSelect').value = 'gemini_proxy';
+                } else {
+                    document.getElementById('apiTypeSelect').value = 'gemini';
+                }
+                handleApiTypeChange();
             })
             .catch(err => alert("读取配置失败: " + err));
     }
@@ -660,6 +741,22 @@
         config.video.mode = document.getElementById('videoMode').value;
         config.video.aspect_ratio = document.getElementById('aspectRatio').value;
         config.video.layout_style = document.getElementById('layoutStyle').value;
+
+        if (!config.gemini) config.gemini = {};
+        config.gemini.api_key = document.getElementById('geminiApiKey').value.trim();
+        config.gemini.model = document.getElementById('geminiModel').value.trim() || 'gemini-flash-lite-latest';
+        
+        const uiType = document.getElementById('apiTypeSelect').value;
+        if (uiType === 'gemini') {
+            config.gemini.api_type = 'gemini';
+            config.gemini.api_base = '';
+        } else if (uiType === 'gemini_proxy') {
+            config.gemini.api_type = 'gemini_proxy';
+            config.gemini.api_base = document.getElementById('geminiApiBase').value.trim();
+        } else {
+            config.gemini.api_type = 'openai_proxy';
+            config.gemini.api_base = document.getElementById('geminiApiBase').value.trim();
+        }
         
         return config;
     }
