@@ -183,6 +183,29 @@ def main():
     parser.add_argument("--video-mode", type=str, default="", help="视频剪辑模式(long/short)")
     parser.add_argument("--aspect-ratio", type=str, default="", help="输出比例(16:9/9:16)")
     parser.add_argument("--layout-style", type=str, default="", help="竖屏填充样式(fit_blur/fill/fit_black)")
+    parser.add_argument("--only-keyframes", action="store_true", help="仅执行运动检测抽帧并生成 script.txt 占位大纲，随后退出")
+    
+    # 智能废片裁剪
+    parser.add_argument("--smart-trim", type=str, default=None, help="是否开启废片裁剪(true/false)")
+    parser.add_argument("--smart-trim-duration", type=float, default=None, help="静止画面时长锁定阈值")
+    parser.add_argument("--smart-trim-threshold", type=float, default=None, help="静止画面运动像素变化度阈值")
+    
+    # 章节进度条
+    parser.add_argument("--progress-bar-enabled", type=str, default=None, help="是否开启章节进度条(true/false)")
+    parser.add_argument("--progress-bar-type", type=str, default=None, help="进度条类型(chapter/classic)")
+    parser.add_argument("--progress-bar-pos", type=str, default=None, help="进度条垂直位置(top/bottom)")
+    
+    # 声音克隆
+    parser.add_argument("--voice-cloning-enabled", type=str, default=None, help="是否开启声音克隆(true/false)")
+    parser.add_argument("--voice-cloning-provider", type=str, default=None, help="声音克隆提供商")
+    parser.add_argument("--voice-cloning-key", type=str, default=None, help="声音克隆 API Key")
+    parser.add_argument("--voice-cloning-id", type=str, default=None, help="声音克隆 Voice ID")
+    parser.add_argument("--voice-cloning-ref", type=str, default=None, help="本地参考音频文件名或路径")
+    
+    # 字幕样式
+    parser.add_argument("--subtitle-style", type=str, default=None, help="字幕类型(stroke/capsule/classic)")
+    parser.add_argument("--subtitle-font-size", type=int, default=None, help="字幕字号")
+    
     args = parser.parse_args()
     
     # 1. 检查录屏视频是否存在
@@ -220,6 +243,66 @@ def main():
         if "video" not in config:
             config["video"] = {}
         config["video"]["layout_style"] = args.layout_style
+
+    # 智能废片裁剪参数覆盖
+    if args.smart_trim is not None:
+        if "smart_trim" not in config:
+            config["smart_trim"] = {}
+        config["smart_trim"]["enabled"] = (args.smart_trim.lower() == "true")
+    if args.smart_trim_duration is not None:
+        if "smart_trim" not in config:
+            config["smart_trim"] = {}
+        config["smart_trim"]["min_static_duration"] = args.smart_trim_duration
+    if args.smart_trim_threshold is not None:
+        if "smart_trim" not in config:
+            config["smart_trim"] = {}
+        config["smart_trim"]["difference_threshold"] = args.smart_trim_threshold
+
+    # 章节进度条参数覆盖
+    if args.progress_bar_enabled is not None:
+        if "progress_bar" not in config:
+            config["progress_bar"] = {}
+        config["progress_bar"]["enabled"] = (args.progress_bar_enabled.lower() == "true")
+    if args.progress_bar_type:
+        if "progress_bar" not in config:
+            config["progress_bar"] = {}
+        config["progress_bar"]["type"] = args.progress_bar_type
+    if args.progress_bar_pos:
+        if "progress_bar" not in config:
+            config["progress_bar"] = {}
+        config["progress_bar"]["position"] = args.progress_bar_pos
+
+    # 声音克隆参数覆盖
+    if args.voice_cloning_enabled is not None:
+        if "voice_cloning" not in config:
+            config["voice_cloning"] = {}
+        config["voice_cloning"]["enabled"] = (args.voice_cloning_enabled.lower() == "true")
+    if args.voice_cloning_provider:
+        if "voice_cloning" not in config:
+            config["voice_cloning"] = {}
+        config["voice_cloning"]["provider"] = args.voice_cloning_provider
+    if args.voice_cloning_key:
+        if "voice_cloning" not in config:
+            config["voice_cloning"] = {}
+        config["voice_cloning"]["api_key"] = args.voice_cloning_key
+    if args.voice_cloning_id is not None:
+        if "voice_cloning" not in config:
+            config["voice_cloning"] = {}
+        config["voice_cloning"]["voice_id"] = args.voice_cloning_id
+    if args.voice_cloning_ref:
+        if "voice_cloning" not in config:
+            config["voice_cloning"] = {}
+        config["voice_cloning"]["reference_audio"] = args.voice_cloning_ref
+
+    # 字幕样式参数覆盖
+    if args.subtitle_style:
+        if "subtitle" not in config:
+            config["subtitle"] = {}
+        config["subtitle"]["style"] = args.subtitle_style
+    if args.subtitle_font_size is not None:
+        if "subtitle" not in config:
+            config["subtitle"] = {}
+        config["subtitle"]["font_size"] = args.subtitle_font_size
 
 
     # 2.5 确定剪映草稿存放根目录
@@ -304,9 +387,22 @@ def main():
                 if os.path.exists(temp_script_path):
                     os.remove(temp_script_path)
                 return
-        else:
             print(f"[错误] 未配置大模型 API 且 '{input_script}' 不存在。请参考说明配置 API 或手动提供该剧本。")
             return
+
+    # 4.3. If --only-keyframes is specified, exit early.
+    if args.only_keyframes:
+        print("\n[Main] --only-keyframes parameter specified. Terminating early after frame extraction & script stub generation.")
+        import json
+        result = {
+            "status": "success",
+            "project_name": project_name,
+            "project_dir": os.path.abspath(project_dir),
+            "script_file": os.path.abspath(input_script)
+        }
+        # Output JSON to stdout so Agent can easily parse it
+        print(f"__RESULT__:{json.dumps(result, ensure_ascii=False)}")
+        return
 
     # 4.5. 检查并写入/补充封面提示词与社交发布建议
     prompts_path = os.path.join(project_dir, "cover_prompts.json")

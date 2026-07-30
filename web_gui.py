@@ -639,9 +639,432 @@ def open_folder():
             return jsonify({"success": False, "message": f"打开文件夹失败: {e}"})
     return jsonify({"success": False, "message": "路径不存在！"})
 
+def optimize_script_internal(project_name, feedback_text, video_path):
+    import json
+    import sys
+    from utils.gemini_helper import save_cover_prompts_txt, save_social_prompts_txt, save_chat_history
+    
+    drafts_root = get_drafts_root()
+    project_dir = os.path.join(drafts_root, project_name)
+    if not os.path.exists(project_dir):
+        return False, f"项目目录不存在: {project_dir}"
+        
+    config_data = load_config()
+    
+    # 1. 尝试从 chat_history.json 恢复 chat 会话
+    api_key = os.environ.get("GEMINI_API_KEY", "").strip() or config_data.get("gemini", {}).get("api_key", "").strip()
+    if not api_key:
+        return False, "未检测到已配置的 API Key，无法与 AI 导演对话。"
+        
+    api_type = config_data.get("gemini", {}).get("api_type", "gemini")
+    if api_type == "openai_proxy":
+        from utils.gemini_helper import load_chat_history
+        chat = load_chat_history(project_dir, config=config_data)
+    else:
+        import google.generativeai as genai
+        from utils.gemini_helper import configure_genai, load_chat_history
+        configure_genai(config_data)
+        model_name = config_data.get("gemini", {}).get("model", "gemini-flash-lite-latest")
+        model = genai.GenerativeModel(model_name=model_name)
+        chat = load_chat_history(project_dir, model, config=config_data)
+        
+    # 2. 构造反馈 Prompt
+    prompt = f"""
+    用户对当前版剧本提出了以下微调意见：
+    「{feedback_text}」
+
+    请结合先前的对话历史与视频上下文，对原剧本进行修改，并输出最新完整的视频分段剧本 JSON。
+    你必须遵守以下铁律：
+    1. 严格以 JSON 格式输出，禁止在 JSON 之外夹杂任何解释文字或 Markdown 标签。
+    2. 返回的 JSON 必须是一个对象，包含以下字段：
+       - project_name: 当前项目的名称
+       - segments: 数组，数组每一项必须包含以下字段：
+         * visual_event_title: 章节简短标题 (3-6个汉字)
+         * visual_event_description: 画面动作说明
+         * start_time: 开始时间
+         * end_time: 结束时间
+         * action_duration_seconds: 动作持续秒数
+         * script_draft: 经过你修改或精简后的台词草稿 (字数必须与动作持续时间匹配)
+         * requires_freeze: 是否定格 (boolean)
+         * freeze_last_frame_seconds: 定格时长（浮点数，秒。如 0.0）
+         * mode: 展示模式 ("avatar"、"freeze" 或 "typewriter")
+       - cover_prompts: 对象，必须包含 version_1, version_2, version_3 三个字段的中文封面设计提示词
+       - social_media_prompts: 对象，必须包含 version_1, version_2, version_3 三个字段的社交平台发布建议。每个版本必须包含 title, content, topics 三个子字段。
+    """
+    
+    try:
+        response_text = ""
+        if api_type == "openai_proxy":
+            response = chat.send_message(prompt)
+            response_text = response.text.strip()
+        else:
+            import google.generativeai as genai
+            response = chat.send_message(
+                prompt,
+                generation_config=genai.types.GenerationConfig(response_mime_type="application/json")
+            )
+            response_text = response.text.strip()
+            
+        if response_text.startswith("```json"):
+            response_text = response_text[7:]
+        if response_text.endswith("```"):
+            response_text = response_text[:-3]
+        response_text = response_text.strip()
+        
+        parsed_data = json.loads(response_text)
+        
+        segments = parsed_data.get("segments", [])
+        cover_prompts = parsed_data.get("cover_prompts", {})
+        social_prompts = parsed_data.get("social_media_prompts", {})
+        
+        script_path = os.path.join(project_dir, "script.txt")
+        prompts_path = os.path.join(project_dir, "cover_prompts.json")
+        prompts_txt_path = os.path.join(project_dir, "cover_prompts.txt")
+        social_path = os.path.join(project_dir, "social_media_prompts.json")
+        social_txt_path = os.path.join(project_dir, "social_media_prompts.txt")
+        
+        with open(script_path, "w", encoding="utf-8") as f:
+            f.write(f"# project_name: {project_name}\n\n")
+            for item in segments:
+                start = item.get("start_time", "00:00")
+                end = item.get("end_time", "00:00")
+                freeze_seconds = float(item.get("freeze_last_frame_seconds", 0.0))
+                mode = item.get("mode", "freeze").strip()
+                title = item.get("visual_event_title", "").strip()
+                narration = item.get("script_draft", "").strip()
+                
+                if freeze_seconds > 0.0:
+                    f.write(f"[{start} - {end}, freeze={freeze_seconds:.2f}, mode={mode}, title=\"{title}\"]\n")
+                else:
+                    f.write(f"[{start} - {end}, mode={mode}, title=\"{title}\"]\n")
+                f.write(f"{narration}\n\n")
+                
+        with open(prompts_path, "w", encoding="utf-8") as pf:
+            json.dump(cover_prompts, pf, ensure_ascii=False, indent=2)
+        save_cover_prompts_txt(cover_prompts, prompts_txt_path)
+        
+        with open(social_path, "w", encoding="utf-8") as sf:
+            json.dump(social_prompts, sf, ensure_ascii=False, indent=2)
+        save_social_prompts_txt(social_prompts, social_txt_path)
+        
+        save_chat_history(project_dir, chat)
+        
+        resolved_video_path = video_path
+        if not resolved_video_path:
+            assets_dir = os.path.join(project_dir, "assets")
+            if os.path.exists(assets_dir):
+                for item in os.listdir(assets_dir):
+                    if item.lower().endswith(".mp4"):
+                        resolved_video_path = os.path.join(assets_dir, item)
+                        break
+                        
+        if not resolved_video_path or not os.path.exists(resolved_video_path):
+            return True, f"剧本优化完成。未匹配到原始视频，已跳过合成阶段。\n剧本文件: {script_path}"
+            
+        if getattr(sys, 'frozen', False):
+            exe_dir = os.path.dirname(sys.executable)
+            main_path = os.path.join(exe_dir, "main.exe")
+            cmd = [main_path, "--video", resolved_video_path, "--script", script_path, "--project-name", project_name]
+        else:
+            cmd = [sys.executable, "main.py", "--video", resolved_video_path, "--script", script_path, "--project-name", project_name]
+            
+        import subprocess
+        proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding='utf-8')
+        if proc.returncode == 0 or "最终成品视频已输出至" in proc.stdout:
+            return True, f"二次优化成功并已重新编译成品！\nStdout:\n{proc.stdout}"
+        else:
+            return False, f"剧本已优化写回，但渲染合并失败。\nStdout:\n{proc.stdout}\nStderr:\n{proc.stderr}"
+            
+    except Exception as e:
+        return False, f"微调重剪失败: {str(e)}"
+
+def run_mcp_server():
+    import json
+    import sys
+    
+    try:
+        sys.stdout.reconfigure(encoding='utf-8')
+        sys.stdin.reconfigure(encoding='utf-8')
+    except Exception:
+        pass
+    
+    original_stdout = sys.stdout
+    sys.stdout = sys.stderr
+    
+    def send_response(response_obj):
+        original_stdout.write(json.dumps(response_obj, ensure_ascii=False) + "\n")
+        original_stdout.flush()
+
+    while True:
+        try:
+            line = sys.stdin.readline()
+            if not line:
+                break
+            
+            req = json.loads(line)
+            method = req.get("method")
+            req_id = req.get("id")
+            
+            if method == "initialize":
+                res = {
+                    "jsonrpc": "2.0",
+                    "id": req_id,
+                    "result": {
+                        "protocolVersion": "2024-11-05",
+                        "capabilities": {
+                            "tools": {}
+                        },
+                        "serverInfo": { "name": "ai-video-editor", "version": "2.1.4" }
+                    }
+                }
+                send_response(res)
+                
+            elif method == "tools/list":
+                # 全量配置 Schema 声明
+                tool_properties = {
+                    "video_path": { "type": "string", "description": "原始视频绝对路径" },
+                    "project_name": { "type": "string", "description": "项目英文或数字标识名" },
+                    "video_mode": { "type": "string", "enum": ["long", "short"], "description": "视频剪辑模式，short为竖版快剪模版，long为常规长视频" },
+                    "aspect_ratio": { "type": "string", "enum": ["16:9", "9:16"], "description": "输出画面比例，9:16为竖屏，16:9为横屏" },
+                    "layout_style": { "type": "string", "enum": ["fit_blur", "fill", "fit_black"], "description": "竖屏填充样式，fit_blur为自适应高斯模糊背板" },
+                    "smart_trim": { "type": "string", "enum": ["true", "false"], "description": "是否开启无操作/静止废片裁剪" },
+                    "smart_trim_duration": { "type": "number", "description": "静止废片裁剪时长阈值(秒)" },
+                    "smart_trim_threshold": { "type": "number", "description": "静止废片裁剪灰度变化度阈值" },
+                    "progress_bar_enabled": { "type": "string", "enum": ["true", "false"], "description": "是否添加绿幕进度条贴片" },
+                    "progress_bar_type": { "type": "string", "enum": ["chapter", "classic"], "description": "进度条类型，chapter为章节分段进度条" },
+                    "progress_bar_pos": { "type": "string", "enum": ["top", "bottom"], "description": "进度条垂直位置" },
+                    "voice_cloning_enabled": { "type": "string", "enum": ["true", "false"], "description": "是否开启极速声音克隆" },
+                    "voice_cloning_provider": { "type": "string", "description": "声音克隆厂商，如 fishaudio" },
+                    "voice_cloning_key": { "type": "string", "description": "声音克隆接口 API Key" },
+                    "voice_cloning_id": { "type": "string", "description": "声音克隆 Voice ID" },
+                    "voice_cloning_ref": { "type": "string", "description": "声音克隆本地参考音频路径/文件名" },
+                    "subtitle_style": { "type": "string", "enum": ["stroke", "capsule", "classic"], "description": "字幕类型，stroke为现代文字描边" },
+                    "subtitle_font_size": { "type": "integer", "description": "字幕字号大小" }
+                }
+                
+                res = {
+                    "jsonrpc": "2.0",
+                    "id": req_id,
+                    "result": {
+                        "tools": [
+                            {
+                                "name": "analyze_video",
+                                "description": "分析视频，自动提取运动关键帧并产生解说词/剧本大纲结构。适用于视频处理的首轮分析（若不传剧本可全自动跑通）。",
+                                "inputSchema": {
+                                    "type": "object",
+                                    "properties": tool_properties,
+                                    "required": ["video_path", "project_name"]
+                                }
+                            },
+                            {
+                                "name": "compile_video",
+                                "description": "根据传入的 script.txt 剧本，全自动触发配音生成、音画对齐、进度条渲染并打包剪映草稿。适用于一键完整合成。",
+                                "inputSchema": {
+                                    "type": "object",
+                                    "properties": {
+                                        **tool_properties,
+                                        "script_path": { "type": "string", "description": "剧本控制文件（script.txt）绝对路径" },
+                                        "bgm_path": { "type": "string", "description": "可选本地背景音乐路径" }
+                                    },
+                                    "required": ["video_path", "script_path", "project_name"]
+                                }
+                            },
+                            {
+                                "name": "optimize_video_script",
+                                "description": "对已经生成的视频和剧本进行二次微调优化。大模型会根据口头反馈重写剧本并触发快速重剪重编。",
+                                "inputSchema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "project_name": { "type": "string", "description": "需要优化的现有项目工程标识名" },
+                                        "feedback": { "type": "string", "description": "用户的口头二次优化反馈意见（如：把第一段解说词改得更生动、添加叠化转场等）" },
+                                        "video_path": { "type": "string", "description": "原始视频绝对路径，留空将自动从资产目录中检索" }
+                                    },
+                                    "required": ["project_name", "feedback"]
+                                }
+                            }
+                        ]
+                    }
+                }
+                send_response(res)
+                
+            elif method == "tools/call":
+                params = req.get("params", {})
+                tool_name = params.get("name")
+                arguments = params.get("arguments", {})
+                
+                if tool_name in ["analyze_video", "compile_video"]:
+                    video_path = arguments.get("video_path")
+                    proj_name = arguments.get("project_name")
+                    
+                    # 基础命令构建
+                    if getattr(sys, 'frozen', False):
+                        exe_dir = os.path.dirname(sys.executable)
+                        main_path = os.path.join(exe_dir, "main.exe")
+                        cmd = [main_path, "--video", video_path, "--project-name", proj_name]
+                    else:
+                        cmd = [sys.executable, "main.py", "--video", video_path, "--project-name", proj_name]
+                        
+                    # 判断是否仅抽帧
+                    if tool_name == "analyze_video":
+                        cmd.append("--only-keyframes")
+                    else:
+                        script_path = arguments.get("script_path")
+                        cmd.extend(["--script", script_path])
+                        
+                    # 扩展控制项映射
+                    bgm_path = arguments.get("bgm_path")
+                    if bgm_path: cmd.extend(["--bgm", bgm_path])
+                    
+                    v_mode = arguments.get("video_mode")
+                    if v_mode: cmd.extend(["--video-mode", v_mode])
+                    
+                    v_ratio = arguments.get("aspect_ratio")
+                    if v_ratio: cmd.extend(["--aspect-ratio", v_ratio])
+                    
+                    v_layout = arguments.get("layout_style")
+                    if v_layout: cmd.extend(["--layout-style", v_layout])
+                    
+                    s_trim = arguments.get("smart_trim")
+                    if s_trim: cmd.extend(["--smart-trim", s_trim])
+                    
+                    s_trim_dur = arguments.get("smart_trim_duration")
+                    if s_trim_dur is not None: cmd.extend(["--smart-trim-duration", str(s_trim_dur)])
+                    
+                    s_trim_th = arguments.get("smart_trim_threshold")
+                    if s_trim_th is not None: cmd.extend(["--smart-trim-threshold", str(s_trim_th)])
+                    
+                    pb_en = arguments.get("progress_bar_enabled")
+                    if pb_en: cmd.extend(["--progress-bar-enabled", pb_en])
+                    
+                    pb_type = arguments.get("progress_bar_type")
+                    if pb_type: cmd.extend(["--progress-bar-type", pb_type])
+                    
+                    pb_pos = arguments.get("progress_bar_pos")
+                    if pb_pos: cmd.extend(["--progress-bar-pos", pb_pos])
+                    
+                    vc_en = arguments.get("voice_cloning_enabled")
+                    if vc_en: cmd.extend(["--voice-cloning-enabled", vc_en])
+                    
+                    vc_prov = arguments.get("voice_cloning_provider")
+                    if vc_prov: cmd.extend(["--voice-cloning-provider", vc_prov])
+                    
+                    vc_key = arguments.get("voice_cloning_key")
+                    if vc_key: cmd.extend(["--voice-cloning-key", vc_key])
+                    
+                    vc_id = arguments.get("voice_cloning_id")
+                    if vc_id: cmd.extend(["--voice-cloning-id", vc_id])
+                    
+                    vc_ref = arguments.get("voice_cloning_ref")
+                    if vc_ref: cmd.extend(["--voice-cloning-ref", vc_ref])
+                    
+                    sub_style = arguments.get("subtitle_style")
+                    if sub_style: cmd.extend(["--subtitle-style", sub_style])
+                    
+                    sub_size = arguments.get("subtitle_font_size")
+                    if sub_size is not None: cmd.extend(["--subtitle-font-size", str(sub_size)])
+                    
+                    import subprocess
+                    proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding='utf-8')
+                    stdout_content = proc.stdout
+                    stderr_content = proc.stderr
+                    
+                    result_data = None
+                    for l in stdout_content.splitlines():
+                        if l.startswith("__RESULT__:"):
+                            try:
+                                result_data = json.loads(l.split(":", 1)[1])
+                            except Exception:
+                                pass
+                                
+                    if tool_name == "analyze_video" and result_data:
+                        res = {
+                            "jsonrpc": "2.0",
+                            "id": req_id,
+                            "result": {
+                                "content": [
+                                    {
+                                        "type": "text",
+                                        "text": f"视频分析成功。\n项目名称: {result_data.get('project_name')}\n工作目录: {result_data.get('project_dir')}\n剧本大纲文件: {result_data.get('script_file')}\n\n请指示 Agent 对该剧本进行解析修改，随后执行 compile_video 工具。"
+                                    }
+                                ],
+                                "isError": False
+                            }
+                        }
+                    elif tool_name == "compile_video" and ("最终成品视频已输出至" in stdout_content or proc.returncode == 0):
+                        res = {
+                            "jsonrpc": "2.0",
+                            "id": req_id,
+                            "result": {
+                                "content": [
+                                    {
+                                        "type": "text",
+                                        "text": f"音视频编译及剪映草稿生成成功。\n输出详情:\n{stdout_content}"
+                                    }
+                                ],
+                                "isError": False
+                            }
+                        }
+                    else:
+                        res = {
+                            "jsonrpc": "2.0",
+                            "id": req_id,
+                            "result": {
+                                "content": [
+                                    {
+                                        "type": "text",
+                                        "text": f"操作失败。\nStdout:\n{stdout_content}\nStderr:\n{stderr_content}"
+                                    }
+                                ],
+                                "isError": True
+                            }
+                        }
+                    send_response(res)
+                    
+                elif tool_name == "optimize_video_script":
+                    # 执行已生成视频的二次优化反馈
+                    proj_name = arguments.get("project_name")
+                    feedback = arguments.get("feedback")
+                    video_path = arguments.get("video_path", "")
+                    
+                    success, msg = optimize_script_internal(proj_name, feedback, video_path)
+                    res = {
+                        "jsonrpc": "2.0",
+                        "id": req_id,
+                        "result": {
+                            "content": [
+                                {
+                                    "type": "text",
+                                    "text": msg
+                                }
+                            ],
+                            "isError": not success
+                        }
+                    }
+                    send_response(res)
+                else:
+                    res = {
+                        "jsonrpc": "2.0",
+                        "id": req_id,
+                        "error": { "code": -32601, "message": "Method not found" }
+                    }
+                    send_response(res)
+            else:
+                if req_id is not None:
+                    res = {
+                        "jsonrpc": "2.0",
+                        "id": req_id,
+                        "error": { "code": -32601, "message": "Method not found" }
+                    }
+                    send_response(res)
+        except Exception:
+            pass
+
 def start_server():
     webbrowser.open("http://127.0.0.1:5000")
     app.run(host="127.0.0.1", port=5000, debug=False)
 
 if __name__ == "__main__":
-    start_server()
+    if "--mcp-mode" in sys.argv:
+        run_mcp_server()
+    else:
+        start_server()
