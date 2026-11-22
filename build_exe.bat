@@ -19,11 +19,11 @@ if exist dist rmdir /s /q dist
 
 echo.
 echo [3/5] Compiling main.py (video engine)...
-pyinstaller --clean -y -F main.py
+pyinstaller --clean -y -F --icon=logo.ico main.py
 
 echo.
 echo [4/5] Compiling web_gui.py (Flask interface)...
-pyinstaller --clean -y -D --add-data "templates;templates" --add-data "config.template.yaml;." web_gui.py
+pyinstaller --clean -y -D --icon=logo.ico --add-data "templates;templates" --add-data "config.template.yaml;." web_gui.py
 
 echo.
 echo [5/5] Copying main.exe to web_gui...

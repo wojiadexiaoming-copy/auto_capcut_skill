@@ -17,7 +17,9 @@ def pack_skill():
         "pack_skill.py",
         "build_exe.bat",
         "setup.iss",
-        "AGENT_SHARING_GUIDE.md"
+        "AGENT_SHARING_GUIDE.md",
+        "agent_integration_article.html",
+        "cloudflare_worker_proxy.md"
     ]
     
     included_dirs = [

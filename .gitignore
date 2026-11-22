@@ -35,3 +35,12 @@ script_transition_test.txt
 venv/
 .venv/
 .python-version
+
+# Build & Dist
+build/
+dist/
+*.exe
+*.zip
+*.spec
+Thumbs.db
+

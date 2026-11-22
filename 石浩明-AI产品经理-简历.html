@@ -1,0 +1,752 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>石浩明 - AI产品经理 简历</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+SC:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --primary: #1e3a8a;
+      --primary-light: #2563eb;
+      --primary-bg: #eff6ff;
+      --text-main: #0f172a;
+      --text-muted: #475569;
+      --text-sub: #64748b;
+      --bg-page: #f8fafc;
+      --bg-card: #ffffff;
+      --border-color: #e2e8f0;
+      --border-light: #f1f5f9;
+      --tag-bg: #f1f5f9;
+      --tag-text: #334155;
+      --accent-green: #059669;
+      --accent-green-bg: #ecfdf5;
+      --shadow-sm: 0 1px 2px 0 rgba(0, 0, 0, 0.05);
+      --shadow-md: 0 4px 6px -1px rgba(0, 0, 0, 0.07), 0 2px 4px -2px rgba(0, 0, 0, 0.05);
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      font-family: 'Inter', 'Noto Sans SC', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background-color: var(--bg-page);
+      color: var(--text-main);
+      line-height: 1.6;
+      -webkit-font-smoothing: antialiased;
+      padding: 30px 15px;
+    }
+
+    .resume-wrapper {
+      max-width: 860px;
+      margin: 0 auto;
+      background: var(--bg-card);
+      border-radius: 12px;
+      border: 1px solid var(--border-color);
+      box-shadow: var(--shadow-md);
+      padding: 40px 48px;
+    }
+
+    /* Print & Export Bar */
+    .action-bar {
+      max-width: 860px;
+      margin: 0 auto 16px auto;
+      display: flex;
+      justify-content: flex-end;
+      gap: 12px;
+    }
+
+    .btn-print {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 8px 16px;
+      background: var(--primary);
+      color: #fff;
+      border: none;
+      border-radius: 6px;
+      font-size: 14px;
+      font-weight: 500;
+      cursor: pointer;
+      box-shadow: var(--shadow-sm);
+      transition: all 0.2s ease;
+    }
+
+    .btn-print:hover {
+      background: var(--primary-light);
+      transform: translateY(-1px);
+    }
+
+    /* Header Section */
+    .header {
+      border-bottom: 2px solid var(--border-color);
+      padding-bottom: 24px;
+      margin-bottom: 24px;
+    }
+
+    .header-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-end;
+      margin-bottom: 12px;
+    }
+
+    .name {
+      font-size: 32px;
+      font-weight: 700;
+      color: var(--text-main);
+      letter-spacing: -0.5px;
+    }
+
+    .job-meta {
+      font-size: 14px;
+      color: var(--text-muted);
+      font-weight: 500;
+    }
+
+    .job-meta span {
+      margin-right: 12px;
+    }
+
+    .contact-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 18px;
+      font-size: 13.5px;
+      color: var(--text-sub);
+      font-family: 'JetBrains Mono', 'Inter', monospace;
+    }
+
+    .contact-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .contact-item a {
+      color: var(--primary-light);
+      text-decoration: none;
+      font-weight: 500;
+    }
+
+    .contact-item a:hover {
+      text-decoration: underline;
+    }
+
+    /* Section Component */
+    .section {
+      margin-bottom: 26px;
+    }
+
+    .section-title {
+      font-size: 16px;
+      font-weight: 700;
+      color: var(--primary);
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      border-bottom: 1.5px solid var(--border-color);
+      padding-bottom: 6px;
+      margin-bottom: 14px;
+    }
+
+    .section-title::before {
+      content: "";
+      display: inline-block;
+      width: 4px;
+      height: 16px;
+      background: var(--primary);
+      border-radius: 2px;
+    }
+
+    /* Skill Tags */
+    .skills-grid {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 10px;
+    }
+
+    .skill-tag {
+      background: var(--tag-bg);
+      color: var(--tag-text);
+      font-size: 12.5px;
+      font-weight: 500;
+      padding: 4px 10px;
+      border-radius: 4px;
+      border: 1px solid var(--border-color);
+    }
+
+    .skill-tag.highlight {
+      background: var(--primary-bg);
+      color: var(--primary);
+      border-color: #bfdbfe;
+      font-weight: 600;
+    }
+
+    /* List Items */
+    .bullet-list {
+      list-style-type: none;
+    }
+
+    .bullet-list li {
+      position: relative;
+      padding-left: 18px;
+      margin-bottom: 8px;
+      font-size: 14px;
+      color: var(--text-muted);
+    }
+
+    .bullet-list li strong {
+      color: var(--text-main);
+    }
+
+    .bullet-list li::before {
+      content: "•";
+      position: absolute;
+      left: 4px;
+      top: 0;
+      color: var(--primary);
+      font-size: 18px;
+      line-height: 1.4;
+    }
+
+    /* Project Cards */
+    .project-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border-color);
+      border-radius: 8px;
+      padding: 16px 20px;
+      margin-bottom: 16px;
+      transition: border-color 0.2s ease;
+    }
+
+    .project-card:hover {
+      border-color: #cbd5e1;
+    }
+
+    .project-card.featured {
+      border-left: 4px solid var(--primary);
+      background: #fafcff;
+    }
+
+    .project-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      margin-bottom: 10px;
+    }
+
+    .project-title {
+      font-size: 15.5px;
+      font-weight: 700;
+      color: var(--text-main);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .badge {
+      font-size: 11px;
+      font-weight: 600;
+      padding: 2px 6px;
+      border-radius: 4px;
+      text-transform: uppercase;
+    }
+
+    .badge.online {
+      background: var(--accent-green-bg);
+      color: var(--accent-green);
+      border: 1px solid #a7f3d0;
+    }
+
+    .badge.iterating {
+      background: var(--primary-bg);
+      color: var(--primary-light);
+      border: 1px solid #bfdbfe;
+    }
+
+    .project-date {
+      font-size: 12.5px;
+      color: var(--text-sub);
+      font-family: 'JetBrains Mono', monospace;
+      font-weight: 500;
+    }
+
+    .project-links {
+      margin-bottom: 8px;
+      font-size: 12.5px;
+    }
+
+    .project-links a {
+      color: var(--primary-light);
+      text-decoration: none;
+      font-weight: 500;
+      margin-right: 12px;
+    }
+
+    .project-links a:hover {
+      text-decoration: underline;
+    }
+
+    .project-grid {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      font-size: 13.5px;
+      color: var(--text-muted);
+    }
+
+    .grid-row {
+      display: flex;
+      line-height: 1.55;
+    }
+
+    .grid-label {
+      flex-shrink: 0;
+      width: 52px;
+      font-weight: 700;
+      color: var(--text-main);
+    }
+
+    .grid-content {
+      flex: 1;
+    }
+
+    /* Experience & Education */
+    .timeline-item {
+      margin-bottom: 14px;
+    }
+
+    .timeline-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      margin-bottom: 4px;
+    }
+
+    .timeline-title {
+      font-size: 14.5px;
+      font-weight: 700;
+      color: var(--text-main);
+    }
+
+    .timeline-role {
+      font-weight: 500;
+      color: var(--primary);
+    }
+
+    .timeline-date {
+      font-size: 12.5px;
+      color: var(--text-sub);
+      font-family: 'JetBrains Mono', monospace;
+    }
+
+    .timeline-desc {
+      font-size: 13.5px;
+      color: var(--text-muted);
+      padding-left: 14px;
+      position: relative;
+    }
+
+    .timeline-desc::before {
+      content: "▫";
+      position: absolute;
+      left: 0;
+      top: -1px;
+      color: var(--text-sub);
+    }
+
+    .other-projects {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 8px;
+    }
+
+    .other-tag {
+      background: var(--tag-bg);
+      color: var(--tag-text);
+      font-size: 12.5px;
+      padding: 4px 10px;
+      border-radius: 4px;
+      border: 1px solid var(--border-color);
+    }
+
+    /* Print Stylesheet */
+    @media print {
+      body {
+        background: #fff;
+        padding: 0;
+        margin: 0;
+      }
+
+      .action-bar {
+        display: none;
+      }
+
+      .resume-wrapper {
+        border: none;
+        box-shadow: none;
+        padding: 0;
+        max-width: 100%;
+      }
+
+      .project-card {
+        page-break-inside: avoid;
+        border: 1px solid #cbd5e1;
+      }
+
+      .section {
+        page-break-inside: auto;
+      }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Top Action Button -->
+  <div class="action-bar">
+    <button class="btn-print" onclick="window.print()">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 6 2 18 2 18 9"></polyline><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"></path><rect x="6" y="14" width="12" height="8"></rect></svg>
+      打印 / 导出为 PDF (Ctrl + P)
+    </button>
+  </div>
+
+  <div class="resume-wrapper">
+    
+    <!-- Header -->
+    <header class="header">
+      <div class="header-top">
+        <h1 class="name">石浩明</h1>
+        <div class="job-meta">
+          <span>求职意向：<strong>AI产品经理</strong></span>
+          <span>期望薪资：<strong>15-30K</strong></span>
+          <span>期望城市：<strong>天津 / 北京</strong></span>
+          <span>男 · 29岁</span>
+        </div>
+      </div>
+      <div class="contact-bar">
+        <div class="contact-item">📱 15122810876</div>
+        <div class="contact-item">📧 1576129288@qq.com</div>
+        <div class="contact-item">💻 <a href="https://github.com" target="_blank">GitHub</a></div>
+        <div class="contact-item">📑 <a href="https://shm.day" target="_blank">飞书项目文档</a></div>
+        <div class="contact-item">🎥 抖音: Shm.day / 雨生AI笔记分享</div>
+      </div>
+    </header>
+
+    <!-- 个人优势 -->
+    <section class="section">
+      <h2 class="section-title">个人优势</h2>
+      <ul class="bullet-list">
+        <li><strong>独立AI全栈与轻量化落地能力</strong>：自2023年起独立用 AI 从 0 到 1 落地 20+ 个实际 AI 项目，覆盖轻量化流式 RAG 客服系统、多 Agent 协同网络、自动化内容流水线、可视化工作流引擎等方向，全程自主完成需求定义、技术选型、架构编排与持续迭代。</li>
+        <li><strong>高精度 RAG 与数据管道优化经验</strong>：深入掌握 RAG 检索链路落地细节，自研多格式日期归一化算法与 2-Gram 智能切词引擎，结合标准问答范例示范，彻底解决大模型胡言乱语与模板化拒答；成功将全套 Python RAG 客服部署于甲骨文 1GB 内存 VPS，实现 30MB 超低内存占用与首字 <400ms 极速响应。</li>
+        <li><strong>多 Agent 矩阵中枢实战经验</strong>：精通以 OpenClaw 为核心的企业级 Agent 编排（企微双工通信、Cloudflare 动态穿透、本地模型与商业 API 混合路由），具备处理长链路容灾恢复（Session Recovery）、敏感信息脱敏与多模态二创的工程经验。</li>
+        <li><strong>敏锐的内容认知与话术控制能力</strong>：深谙内容爆款机制与大模型心理学，擅长设计“低字数、高悬念、引人联想但不触碰敏感词”的情绪触发式提示词体系，将复杂的 AI 能力封装为零摩擦的交互体验。</li>
+      </ul>
+      <div class="skills-grid">
+        <span class="skill-tag highlight">RAG检索增强生成架构</span>
+        <span class="skill-tag highlight">LangChain / Agnes LLM</span>
+        <span class="skill-tag highlight">OpenClaw 多Agent编排</span>
+        <span class="skill-tag highlight">Cloudflare Workers / D1 / Tunnel</span>
+        <span class="skill-tag">极轻量化VPS架构部署</span>
+        <span class="skill-tag">大模型提示词调优与问答范例控制</span>
+        <span class="skill-tag">企业微信/微信双工调度</span>
+        <span class="skill-tag">Python / FastAPI / 自动化流水线</span>
+        <span class="skill-tag">React / TypeScript / Vite / Tailwind</span>
+        <span class="skill-tag">Chrome Extension MV3</span>
+      </div>
+    </section>
+
+    <!-- AI项目经历 -->
+    <section class="section">
+      <h2 class="section-title">AI项目经历 (2023 - 2026，持续自驱)</h2>
+
+      <!-- Project 1: InodeTree AI Customer Service & Lightweight Architecture -->
+      <div class="project-card featured">
+        <div class="project-header">
+          <div class="project-title">
+            InodeTree 智能客服 AI & 边缘计算全栈架构
+            <span class="badge online">已上线 / 核心推荐</span>
+          </div>
+          <div class="project-date">2026.07 - 至今</div>
+        </div>
+        <div class="project-links">
+          <a href="https://inodetree.com" target="_blank">在线体验 (inodetree.com)</a>
+        </div>
+        <div class="project-grid">
+          <div class="grid-row">
+            <div class="grid-label">问题：</div>
+            <div class="grid-content">传统在线客服机器人回答死板、规则难以维护；盲目堆叠高配服务器月成本昂贵。需在极其受限的服务器资源（1核 1GB 内存 VPS）下，构建支持打字机流式输出、自愈型向量检索（RAG）、全主题零拒答、自动生成文章跳转胶囊的高性能企业级客服系统。</div>
+          </div>
+          <div class="grid-row">
+            <div class="grid-label">方案：</div>
+            <div class="grid-content">
+              <strong>1. 极轻量混血架构与安全隔离</strong>：基于 <strong>Agnes 2.5 Flash LLM + LangChain + Cloudflare Workers D1</strong> 搭建 SSE 流式 RAG 检索链路；通过 Cloudflare Tunnel 加密穿透，实现内网端口 0 入站暴露，后台内存压至 <strong>~30MB</strong>（服务器成本 0 增加）；<br>
+              <strong>2. 高精度向量与日期归一化分词引擎</strong>：自主研发多格式日期归一化算法（兼容 <code>8-16</code> / <code>2026/8/16</code> / <code>8月16日</code> 等变体）与中文 2-Gram 智能切词引擎，检索命中准确率提至 <strong>98% 以上</strong>；<br>
+              <strong>3. 大模型话术精准控制与范例示范</strong>：设计多主题标准问答范例与绝对正面响应指令，彻底解决大模型在遇到泛领域模糊提问时误判无数据、输出模板化拒答的问题；<br>
+              <strong>4. 前端动态胶囊渲染与路由映射</strong>：在 React 前端构建自适应 Markdown 解析器与防溢出样式，结合后台 D1 数据库分类动态生成带 ID 的文章跳转胶囊链接，实现点击全量精准装载。
+            </div>
+          </div>
+          <div class="grid-row">
+            <div class="grid-label">效果：</div>
+            <div class="grid-content"><strong>首字响应 Latency < 400ms</strong>，打字机流式输出极速流畅；<strong>知识库问答准确率 98%+</strong>，自动生成分类跳转胶囊链接点击匹配率 100%；项目已部署至甲骨文云 VPS 稳定运行。</div>
+          </div>
+          <div class="grid-row">
+            <div class="grid-label">反思：</div>
+            <div class="grid-content"><strong>AI 产品的交付质量取决于“数据管道的精准度与边界控制”而非单纯模型参数</strong>。通过小模型 + 标准问答范例 + 精准数据检索管道，能以 1% 的成本达到 99% 的用户满意度。</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Project 2: OpenClaw Matrix -->
+      <div class="project-card">
+        <div class="project-header">
+          <div class="project-title">
+            OpenClaw 多 Agent 企业协同中枢与全自动内容发布流水线
+            <span class="badge iterating">实践中 / 核心矩阵</span>
+          </div>
+          <div class="project-date">2026.02 - 至今</div>
+        </div>
+        <div class="project-grid">
+          <div class="grid-row">
+            <div class="grid-label">问题：</div>
+            <div class="grid-content">传统 AI 工具存在“孤岛效应”，资讯抓取、敏感隐私过滤、文案二次创作、排版发布链路割裂（单篇耗时 15-20 分钟），且通用大模型二创内容千篇一律、缺乏传播张力。</div>
+          </div>
+          <div class="grid-row">
+            <div class="grid-label">方案：</div>
+            <div class="grid-content">
+              <strong>1. 多 Agent 矩阵协同</strong>：以 OpenClaw 为中枢构建主调度(Main)、舆情监控(Telegram/Hotnews)、结构化提取(Extractor)、视觉分析(Soul)与公众号发文(WeCom CLI)角色矩阵，企微长连接点名唤醒并跨 Agent 异步接力；<br>
+              <strong>2. 全自动脱敏与发文闭环</strong>：本地 OCR/人脸打码 + Cloudflare Tunnel 混合云穿透 + 微信公众号草稿箱 API，实现 0 人工干预的一键捕获、1:1 自适应裁剪与发布；<br>
+              <strong>3. 留白悬念式 Prompt 体系</strong>：设计“低字数、高悬念、引人联想但不显露敏感词”的情绪引导体系，突破传统呆板文风；集成断线会话自愈机制（Session Recovery）。
+            </div>
+          </div>
+          <div class="grid-row">
+            <div class="grid-label">效果：</div>
+            <div class="grid-content"><strong>效率提升 90%+</strong>，单日稳定并发监控 18+ 个重点频道并批量处理 100+ 篇素材，草稿箱入库成功率达 98% 以上；团队成员仅需在企微群内 <code>@Agent</code> 即可完成全流程。</div>
+          </div>
+          <div class="grid-row">
+            <div class="grid-label">反思：</div>
+            <div class="grid-content"><strong>Agent 落地的第一性原理是“组织流程重塑”而非“模型堆砌”</strong>。真正决定价值的是工具链的边界控制与容错；内容类 AI 的核心是用最少文字调动读者的想象力与心理共鸣。</div>
+          </div>
+        </div>
+      <!-- Project 3: AI Auto Video Editor Agent Skill -->
+      <div class="project-card">
+        <div class="project-header">
+          <div class="project-title">
+            AI 视频自动剪辑与智能导演工具 (OpenClaw / MCP Agent 架构)
+            <span class="badge online">已开源 / 核心项目</span>
+          </div>
+          <div class="project-date">2026.06 - 2026.08</div>
+        </div>
+        <div class="project-links">
+          <a href="https://github.com/wojiadexiaoming-copy/auto_capcut_skill" target="_blank">GitHub 开源</a> · 
+          <a href="https://autovideos.inodetree.com" target="_blank">CF Worker 直连节点</a>
+        </div>
+        <div class="project-grid">
+          <div class="grid-row">
+            <div class="grid-label">问题：</div>
+            <div class="grid-content">传统音视频剪辑（分帧、脚本撰写、克隆配音、剪映草稿导出）链路长且操作繁琐；在 Agent 生态中，音视频长渲染易触发客户端 60s 硬超时中断，且国内访问 API 存在网络阻断屏障。</div>
+          </div>
+          <div class="grid-row">
+            <div class="grid-label">方案：</div>
+            <div class="grid-content">
+              <strong>1. 全功能 CLI 与 MCP 协议标准化</strong>：在底层引擎封装标准 JSON-RPC 2.0 通信协议（支持 <code>--mcp-mode</code>），将智能废片裁剪、绿幕章节进度条、Fish Audio 声音克隆、自适应高斯模糊背板（9:16 竖屏快剪模版）全量暴露为大模型 Schema，支持 Agent 自然语言一键操控；<br>
+              <strong>2. 非阻塞异步任务队列与状态自愈轮询 (Task ID Polling)</strong>：在 <code>cloud_free_workers</code> 架构中设计多线程 Popen 执行池，50ms 内即时返回 <code>task_id</code> 规避超时，配合 Agent 端 5s 周期性轮询 <code>check_task_status</code> 实现打字机式进度回显；<br>
+              <strong>3. 对话式二次微调反馈环 (optimize_video_script)</strong>：构建基于历史上下文的二次对话优化逻辑，支持用户用口语化意见（如“第一段解说调快”）重写剧本并自动触发快速重剪；<br>
+              <strong>4. 零成本 Cloudflare Worker 边缘代理 (autovideos.inodetree.com)</strong>：部署流式反向代理脚本（自动伪装 User-Agent 与跨域处理），国内用户修改本地 <code>config.yaml</code> 即可零成本、免 VPN 直连 Gemini 2.5 API，且私密 Key 100% 留存在用户本地。
+            </div>
+          </div>
+          <div class="grid-row">
+            <div class="grid-label">效果：</div>
+            <div class="grid-content">实现长/竖版视频从“智能抽帧 -> 剧本生成 -> 声音克隆 -> 音画拼接 -> 剪映工程装配”的全自动闭环；<strong>彻底消除 Agent 60s 超时中断</strong>；国内直连响应 Latency < 500ms；提供全脱敏打包脚本 <code>pack_skill.py</code>，支持一键导出打包交付第三方 Agent 使用。</div>
+          </div>
+          <div class="grid-row">
+            <div class="grid-label">反思：</div>
+            <div class="grid-content"><strong>Agent Skill 的落地不只是写 Prompt，而是针对算力边界、网络通道与客户端 Timeout 进行深度工程防御</strong>。通过“云端轻量推理 + 本地高算力渲染 + 异步轮询”模式，能最大化人机协同的顺滑体验。</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Project 4: 公众号AI自动发文系统 -->
+      <div class="project-card">
+        <div class="project-header">
+          <div class="project-title">
+            公众号AI自动发文系统
+            <span class="badge online">已上线</span>
+          </div>
+          <div class="project-date">2025.09</div>
+        </div>
+        <div class="project-links">
+          <a href="#">在线地址</a> · <a href="#">火狐插件</a>
+        </div>
+        <div class="project-grid">
+          <div class="grid-row">
+            <div class="grid-label">问题：</div>
+            <div class="grid-content">公众号从选题到发布需 2-3 小时，重复劳动占大头，市面上无全链路方案。</div>
+          </div>
+          <div class="grid-row">
+            <div class="grid-label">方案：</div>
+            <div class="grid-content">三层架构——阿里云 API 内容生成（国内稳定、成本可控）+ 火狐插件一键排版美化（公众号编辑器不开放 API，插件是最低摩擦切入点）+ 秘钥分发系统管理用量权限。</div>
+          </div>
+          <div class="grid-row">
+            <div class="grid-label">效果：</div>
+            <div class="grid-content">发布流程压缩至 20 分钟内，插件已上架火狐商店，有真实用户在用。</div>
+          </div>
+          <div class="grid-row">
+            <div class="grid-label">反思：</div>
+            <div class="grid-content">语气一致性不稳定，prompt 加角色设定后有改善但未根本解决——让我意识到 AI 工具核心难点是“可控性”而非“能生成”。</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Project 3: 无限画布AI创作工作流 -->
+      <div class="project-card">
+        <div class="project-header">
+          <div class="project-title">
+            无限画布AI创作工作流
+            <span class="badge online">已完成</span>
+          </div>
+          <div class="project-date">2025.12</div>
+        </div>
+        <div class="project-links">
+          <a href="#">在线地址</a>
+        </div>
+        <div class="project-grid">
+          <div class="grid-row">
+            <div class="grid-label">问题：</div>
+            <div class="grid-content">小说+图片创作分散在多个工具，来回切换割裂创作思路，想在同一画布串联所有 AI 节点。</div>
+          </div>
+          <div class="grid-row">
+            <div class="grid-label">方案：</div>
+            <div class="grid-content">React + TypeScript + Vite 构建可视化节点编辑器，每个节点对应一个 AI 能力，节点间传递上下文；后端接 uniCloud，多模型 API 按场景选用。</div>
+          </div>
+          <div class="grid-row">
+            <div class="grid-label">难点：</div>
+            <div class="grid-content">节点 UI 交互（拖拽/连线/缩放体验）和 API 接口稳定性（不同模型响应格式不一致导致数据流转出错）反复打磨。</div>
+          </div>
+          <div class="grid-row">
+            <div class="grid-label">效果：</div>
+            <div class="grid-content">产出过完整小说片段和配套图片并发布自媒体，工具跑通但推广曝光低。</div>
+          </div>
+          <div class="grid-row">
+            <div class="grid-label">反思：</div>
+            <div class="grid-content">做出来和让人用起来是两件事；工具自主化程度不够，节点间还需人工逐步触发，下一步方向是上下文驱动的自动流转。</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Project 4: edu无限邮箱生成工具 -->
+      <div class="project-card">
+        <div class="project-header">
+          <div class="project-title">
+            edu 无限邮箱生成工具
+            <span class="badge online">已完成</span>
+          </div>
+          <div class="project-date">2025.08 - 2025.12</div>
+        </div>
+        <div class="project-links">
+          <a href="#">GitHub</a>
+        </div>
+        <div class="project-grid">
+          <div class="grid-row">
+            <div class="grid-label">问题：</div>
+            <div class="grid-content">教育邮箱获取门槛高，用户需要临时 edu 邮箱来享受学生优惠或注册特定服务。</div>
+          </div>
+          <div class="grid-row">
+            <div class="grid-label">方案：</div>
+            <div class="grid-content">通过自有域名 + Cloudflare Workers 实现邮件路由，绑定 edu 格式域名后可无限生成收件地址，前端用 uni-app + Vue3 + uniCloud 构建小程序交互界面。核心思路是利用域名级别的邮件转发，绕开传统邮箱注册流程，实现真正的“无限邮箱”。</div>
+          </div>
+          <div class="grid-row">
+            <div class="grid-label">效果：</div>
+            <div class="grid-content">小程序上线后有真实用户使用，边缘函数响应速度快，服务器成本接近零。</div>
+          </div>
+          <div class="grid-row">
+            <div class="grid-label">反思：</div>
+            <div class="grid-content">验证了 Cloudflare Workers 在轻量级后端场景的可行性，也让我意识到“用基础设施能力解决问题”比自建服务更高效——这个思路后来影响了我对工具选型的判断。</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 其他落地项目 -->
+      <div class="project-card" style="padding: 12px 18px;">
+        <div style="font-weight: 700; font-size: 14px; margin-bottom: 6px; color: var(--text-main);">其他已落地项目</div>
+        <div class="other-projects">
+          <span class="other-tag">AI论文生成器 (2023)</span>
+          <span class="other-tag">YouTube转小红书笔记</span>
+          <span class="other-tag">AI小说创作助手</span>
+          <span class="other-tag">Wan2.2生图插件</span>
+          <span class="other-tag">京东互助平台</span>
+          <span class="other-tag">AI八字罗盘</span>
+          <span class="other-tag">小米TV内容推荐</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- 工作经历 -->
+    <section class="section">
+      <h2 class="section-title">工作经历</h2>
+
+      <div class="timeline-item">
+        <div class="timeline-header">
+          <div class="timeline-title">天津市雨生聚徕电子商务工作室 <span class="timeline-role">· 独立AI产品开发者</span></div>
+          <div class="timeline-date">2023.02 - 至今</div>
+        </div>
+        <div class="timeline-desc">
+          2025年起专注AI工具研发，独立完成20+个AI项目的产品设计、开发与上线，覆盖Agent、自动化工作流、内容创作等方向；2023-2025年运营实体业务（快递驿站、超市、京东生鲜），积累了真实的业务运营经验和用户需求洞察，这些经验直接转化为AI产品的设计判断力。
+        </div>
+      </div>
+
+      <div class="timeline-item">
+        <div class="timeline-header">
+          <div class="timeline-title">河北中祥农业发展有限公司 <span class="timeline-role">· 京东运营</span></div>
+          <div class="timeline-date">2022.06 - 2023.01</div>
+        </div>
+        <div class="timeline-desc">
+          负责店铺整体运营规划、站内外推广、虚拟直播搭建、京准通推广。
+        </div>
+      </div>
+
+      <div class="timeline-item">
+        <div class="timeline-header">
+          <div class="timeline-title">天津市顺时针科技发展有限公司 <span class="timeline-role">· 网店店长</span></div>
+          <div class="timeline-date">2020.05 - 2022.01</div>
+        </div>
+        <div class="timeline-desc">
+          乐器类目3个月做到Top1；2020年12月生鲜店铺月销售额达300万；负责数据分析、付费推广、供应链对接、直播资源整合。
+        </div>
+      </div>
+
+      <div class="timeline-item">
+        <div class="timeline-header">
+          <div class="timeline-title">天津市泰客网络科技发展有限公司 <span class="timeline-role">· 运营助理/专员</span></div>
+          <div class="timeline-date">2019.03 - 2020.05</div>
+        </div>
+        <div class="timeline-desc">
+          店铺设计风格规划、活动推广测图、大促海报制作。
+        </div>
+      </div>
+    </section>
+
+    <!-- 教育经历 -->
+    <section class="section" style="margin-bottom: 0;">
+      <h2 class="section-title">教育经历</h2>
+      <div class="timeline-item">
+        <div class="timeline-header">
+          <div class="timeline-title">西北工业大学 <span class="timeline-role">· 本科 · 信息管理与信息系统</span></div>
+          <div class="timeline-date">2018 - 2021</div>
+        </div>
+      </div>
+    </section>
+
+  </div>
+
+</body>
+</html>
