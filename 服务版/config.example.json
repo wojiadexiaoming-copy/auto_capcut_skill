@@ -1,0 +1,140 @@
+{
+  "_说明": "混剪服务配置模板。复制为 config.json 后填入 Key。⚠️ config.json 含密钥，已在 .gitignore 排除，切勿提交。",
+  "server": {
+    "host": "0.0.0.0",
+    "port": 8765,
+    "public_base_url": "",
+    "_public_base_url说明": "留空则用 http://<访问IP>:<port>。若做了内网穿透/域名，填对外地址如 https://mix.example.com，返回给用户的视频链接会用这个前缀。"
+  },
+  "storage": {
+    "backend": "local",
+    "_backend说明": "local=用本地目录模拟云存储(本地测试用); dcloud=DCloud云存储(接口占位,见 云存储接口说明.md)",
+    "local": {
+      "incoming_dir": "storage/incoming",
+      "outgoing_dir": "storage/outgoing"
+    },
+    "dcloud": {
+      "_说明": "DCloud/uniCloud 参数占位。填入后把 backend 改成 dcloud，并实现 storage.py 里 TODO 的方法即可上线。",
+      "space_id": "",
+      "client_secret": "",
+      "provider": "alicloud",
+      "incoming_prefix": "mix/incoming/",
+      "outgoing_prefix": "mix/results/"
+    }
+  },
+  "llm": {
+    "_说明": "⚠️ 服务端专用！文案生成的大模型 Key 只在这里配置，绝不返回给前端。终端用户无法看到/修改。留空 api_key 时用本地模板兜底。",
+    "provider": "cucloud",
+    "api_key": "",
+    "base_url": "https://aigw-gzgy2.cucloud.cn:8443/v1",
+    "model": "aisp-auto-route",
+    "presets": {
+      "cucloud": {
+        "base_url": "https://aigw-gzgy2.cucloud.cn:8443/v1",
+        "model": "aisp-auto-route"
+      },
+      "deepseek": {
+        "base_url": "https://api.deepseek.com/v1",
+        "model": "deepseek-chat"
+      },
+      "qwen": {
+        "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1",
+        "model": "qwen-plus"
+      },
+      "moonshot": {
+        "base_url": "https://api.moonshot.cn/v1",
+        "model": "moonshot-v1-8k"
+      },
+      "zhipu": {
+        "base_url": "https://open.bigmodel.cn/api/paas/v4",
+        "model": "glm-4-flash"
+      },
+      "openai": {
+        "base_url": "https://api.openai.com/v1",
+        "model": "gpt-4o-mini"
+      },
+      "custom": {
+        "base_url": "",
+        "model": ""
+      }
+    }
+  },
+  "credits": {
+    "_说明": "按元计费：标价 5 元/条；充值按阶梯赠送（充越多送越多），最高档等效 1 元/条。Key 由服务方承担，用户只付钱。",
+    "enabled": true,
+    "price_per_clip": 5.0,
+    "_price说明": "每条成片标价（元）。count=3 则扣 15 元。",
+    "register_gift": 0.0,
+    "_gift说明": "新用户注册赠送金额（元）。默认 0，先充值再用。",
+    "currency": "元",
+    "recharge_tiers": [
+      {
+        "min": 2000,
+        "rate": 4.0,
+        "label": "充2000送8000 · 低至1元/条"
+      },
+      {
+        "min": 1000,
+        "rate": 1.5,
+        "label": "充1000送1500 · 2元/条"
+      },
+      {
+        "min": 500,
+        "rate": 1.0,
+        "label": "充500送500 · 2.5元/条"
+      },
+      {
+        "min": 300,
+        "rate": 0.5,
+        "label": "充300送150 · 3.3元/条"
+      },
+      {
+        "min": 100,
+        "rate": 0.25,
+        "label": "充100送25 · 4元/条"
+      },
+      {
+        "min": 0,
+        "rate": 0.0,
+        "label": "充50起 · 5元/条"
+      }
+    ],
+    "_tiers说明": "按充值金额 pay 匹配满足 min 的最高一档；到账 = pay × (1+rate)；等效单价 = 标价 ÷ (1+rate)。rate=4 即送400%、等效1元/条。",
+    "admin_token": "CHANGE-ME-随机强口令",
+    "_admin说明": "管理员令牌：建用户/充值/查询所有用户用。公网部署务必改成随机强口令！前端绝不可见。",
+    "data_file": "logs/credits.json"
+  },
+  "mix": {
+    "_说明": "混剪默认参数。原素材音轨一律丢弃，成片音轨只有新配音+BGM；BGM 有人声时会自动下压(duck)。",
+    "default_count": 3,
+    "default_style": "random",
+    "size": "1080x1920",
+    "rate": "+8%",
+    "trans": 0.5,
+    "trans_pool": "fade,dissolve,fadeblack,wipeleft,slideup,circleopen,smoothleft,wipeup",
+    "bgm": "",
+    "bgm_vol": 0.22,
+    "duck": true,
+    "lufs": -14.0,
+    "max_concurrent": 1
+  },
+  "engine": {
+    "_说明": "指向上一层目录里已写好的混剪脚本，服务层只负责调度，不重复造轮子。",
+    "dir": "..",
+    "python": "python"
+  },
+  "fish": {
+    "_说明": "fish.audio 云端口播配音。model 用 s3-pro-free（已实测可用）；voice_id 是克隆音色 ID，留空则用模型默认音色。",
+    "enabled": true,
+    "endpoint": "https://api.fish.audio/v1/tts",
+    "api_key": "",
+    "voice_id": "",
+    "model": "s3-pro-free",
+    "_fallback说明": "fish 失败自动用 EdgeTTS 兜底，保证能出片。",
+    "fallback_engine": "edge"
+  },
+  "auth": {
+    "_说明": "可选访问令牌。留空=不校验(本地测试用); 填上后前端需带 X-Token 头或 ?token=。公网暴露时强烈建议设置。",
+    "token": ""
+  }
+}

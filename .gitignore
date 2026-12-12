@@ -1,0 +1,38 @@
+# ---- Python ----
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+
+# ---- 运行时产物 ----
+.cache/
+logs/
+tasks/
+.tmp_batch/
+storage/incoming/
+storage/outgoing/
+服务版/storage/incoming/
+服务版/storage/outgoing/
+
+# ---- 媒体素材与成片（体积大，不进仓库）----
+素材/
+素材-混剪/
+片段池/
+输出/
+测试素材/
+门店演示素材/
+
+# ---- 含密钥的配置，绝不入库 ----
+服务版/config.json
+.env
+*.key
+
+# ---- 编辑器 / 系统 ----
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# ---- 工作区私有数据 ----
+.workbuddy/
